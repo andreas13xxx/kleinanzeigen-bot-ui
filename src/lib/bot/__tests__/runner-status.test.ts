@@ -63,6 +63,14 @@ describe('detectJobStatus', () => {
     expect(detectJobStatus(output, 0)).toBe('completed');
   });
 
+  it('exit 0 with a [FEHLER] line is not completed (per-ad error)', () => {
+    const output = [
+      '2026-11-29 05:33:58,385 [INFO] Veröffentliche Anzeige [Blu-ray]...',
+      '2026-11-29 05:34:49,004 [FEHLER] KeyError: "Unbekannte Versandoption(en)"',
+    ].join('\n');
+    expect(detectJobStatus(output, 0)).toBe('completed_with_errors');
+  });
+
   it('detects standalone FEHLER in INFO lines', () => {
     const output = '[INFO] FEHLER beim Hochladen des Bildes\n';
     expect(detectJobStatus(output, 0)).toBe('completed_with_errors');

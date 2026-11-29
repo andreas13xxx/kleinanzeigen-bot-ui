@@ -3,6 +3,7 @@ import {
   loginSchema,
   registerSchema,
   adCreateSchema,
+  adUpdateSchema,
   setupSchema,
   publishOptionsSchema,
   templateCreateSchema,
@@ -250,5 +251,34 @@ describe('configUpdateSchema', () => {
     expect(result.success && (result.data as Record<string, unknown>).diagnostics).toEqual({
       capture_on: { login_detection: true, publish: false },
     });
+  });
+});
+
+describe('unknown shipping_options', () => {
+  const base = {
+    type: 'OFFER',
+    title: 'Valid Title Here 123',
+    description: 'Valid description text here',
+    shipping_type: 'SHIPPING',
+    price: 10,
+    contact_name: 'Test',
+    contact_zipcode: '12345',
+    contact_location: 'Berlin',
+    category: '161',
+  };
+
+  it('create rejects unknown carrier codes', () => {
+    const result = adCreateSchema.safeParse({ ...base, shipping_options: ['Standard Shipping'] });
+    expect(result.success).toBe(false);
+  });
+
+  it('update rejects unknown carrier codes', () => {
+    const result = adUpdateSchema.safeParse({ shipping_options: ['Pickup possible'] });
+    expect(result.success).toBe(false);
+  });
+
+  it('update accepts known codes and omitted field', () => {
+    expect(adUpdateSchema.safeParse({ shipping_options: ['DHL_2'] }).success).toBe(true);
+    expect(adUpdateSchema.safeParse({ title: 'Valid Title Here 123' }).success).toBe(true);
   });
 });
