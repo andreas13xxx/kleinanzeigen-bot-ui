@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState, type ReactNode } from 'react';
-import { useForm, FormProvider, type FieldErrors } from 'react-hook-form';
+import { useForm, FormProvider, type FieldErrors, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { adCreateSchema, type AdCreateInput } from '@/validation/schemas';
 import { Button, Toggle, useToast } from '@/components/ui';
@@ -121,7 +121,9 @@ export function AdForm({
   const cfgContact = (cfgDefaults.contact as Record<string, string>) ?? {};
 
   const methods = useForm<AdCreateInput>({
-    resolver: zodResolver(adCreateSchema),
+    // Form values are typed as the schema output (price etc. already numbers);
+    // resolvers v5 types the input side as z.input, so narrow it here.
+    resolver: zodResolver(adCreateSchema) as Resolver<AdCreateInput>,
     defaultValues: {
       active: true,
       type: 'OFFER',

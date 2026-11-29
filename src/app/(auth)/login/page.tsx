@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '@/hooks/useAuth';
 import { api } from '@/lib/api/client';
+import type { z } from 'zod';
 import { loginSchema, type LoginInput } from '@/validation/schemas';
 import { Button, Input } from '@/components/ui';
 import type { AuthResponse } from '@/types/auth';
@@ -28,7 +29,7 @@ export default function LoginPage() {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<LoginInput>({
+  } = useForm<z.input<typeof loginSchema>, unknown, LoginInput>({
     resolver: zodResolver(loginSchema),
     defaultValues: { rememberMe: false },
   });
