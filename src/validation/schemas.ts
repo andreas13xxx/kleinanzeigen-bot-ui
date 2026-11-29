@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_AI_IMAGES, MAX_AD_IMAGES } from '@/lib/images/formats';
 import { checkSellDirectly } from '@/lib/ads/sellDirectly';
+import { isKnownShippingOption } from '@/lib/shipping';
 
 // Auth schemas
 export const loginSchema = z.object({
@@ -89,6 +90,16 @@ export const adCreateSchema = adCreateBaseSchema.superRefine((data, ctx) => {
     }
   }
 
+  // The bot aborts the ad with a KeyError on unknown carrier codes (e.g. "Standard Shipping").
+  const unknown = (data.shipping_options ?? []).filter((o) => !isKnownShippingOption(o));
+  if (unknown.length > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `Unbekannte Versandoption: ${unknown.join(', ')}. Bitte Paketgröße neu wählen.`,
+      path: ['shipping_options'],
+    });
+  }
+
   // Direct-buy constraints — mirror the bot's Ad._validate_sell_directly so the
   // GUI rejects invalid combinations before publish instead of failing with a
   // cryptic ValueError.
@@ -100,7 +111,17 @@ export const adCreateSchema = adCreateBaseSchema.superRefine((data, ctx) => {
   }
 });
 
-export const adUpdateSchema = adCreateBaseSchema.partial();
+// Updates are partial, so only check shipping_options when the field is sent.
+export const adUpdateSchema = adCreateBaseSchema.partial().superRefine((data, ctx) => {
+  const unknown = (data.shipping_options ?? []).filter((o) => !isKnownShippingOption(o));
+  if (unknown.length > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `Unbekannte Versandoption: ${unknown.join(', ')}. Bitte Paketgröße neu wählen.`,
+      path: ['shipping_options'],
+    });
+  }
+});
 
 // Bot schemas
 export const publishOptionsSchema = z.object({
