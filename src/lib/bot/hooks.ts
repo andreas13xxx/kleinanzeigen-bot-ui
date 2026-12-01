@@ -268,7 +268,7 @@ function refreshOnlineIds(workspace: string, job: Job): void {
     }
   }
 
-  // Merge: add new IDs, remove IDs that no longer exist in any YAML
+  // Merge: only adds new IDs, stale ones stay until the next `download --ads=all`.
   let changed = false;
   for (const id of currentIds) {
     if (!existingIds.has(id)) {
@@ -406,7 +406,10 @@ export function onJobCompleted(jobId: string, command: string, workspace: string
     // The bot may assign new IDs (publish deletes+recreates ads) that aren't in .last_download_all.json yet
     if (command.includes('publish') || command.includes('delete') || command.includes('extend')) {
       const job = jobs.get(jobId);
-      if (!job || (job.exit_code !== 0 && job.exit_code !== null)) return;
+      // Run on failed jobs too: a batch publish can succeed for some ads and then abort on a
+      // later one (exit != 0). The bot writes the new ID into the YAML right after each
+      // successful publish, so the YAMLs never hold IDs that aren't online.
+      if (!job) return;
       refreshOnlineIds(workspace, job);
     }
 
