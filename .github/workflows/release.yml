@@ -291,9 +291,11 @@ jobs:
             # release-please made the release; add the image info to its notes.
             gh release view "$TAG" --repo "$REPO" --json body --jq .body > old.md
             cat notes.md old.md > all.md
-            gh release edit "$TAG" --repo "$REPO" --notes-file all.md
+            # release-please marks it as pre-release (config "prerelease": true); GitHub
+            # only allows "latest" on a full release, so flip it once the image is pushed.
+            gh release edit "$TAG" --repo "$REPO" --notes-file all.md --prerelease=false --latest
           else
             # Manual / bot-watch run: create the tag at the built commit together with the release.
             gh release create "$TAG" --repo "$REPO" --target "$GITHUB_SHA" --title "$TAG" \
-              --notes-file notes.md --generate-notes
+              --notes-file notes.md --generate-notes --latest
           fi
