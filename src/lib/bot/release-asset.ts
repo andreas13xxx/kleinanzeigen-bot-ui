@@ -1,10 +1,9 @@
 import { z } from 'zod';
+import { DEFAULT_BOT_REPO } from '@/lib/bot/bot-repo';
 
-const RELEASES_API = 'https://api.github.com/repos/Second-Hand-Friends/kleinanzeigen-bot/releases/tags';
-
-/** Fetch the release payload behind a rolling channel tag; throws on a non-OK response. */
-export async function fetchRelease(channel: string, timeoutMs: number): Promise<unknown> {
-  const response = await fetch(`${RELEASES_API}/${channel}`, {
+/** Fetch the release payload behind a rolling channel tag of `repo`; throws on a non-OK response. */
+export async function fetchRelease(channel: string, timeoutMs: number, repo: string = DEFAULT_BOT_REPO): Promise<unknown> {
+  const response = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${channel}`, {
     headers: { Accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -13,7 +12,7 @@ export async function fetchRelease(channel: string, timeoutMs: number): Promise<
 }
 
 // Asset downloads must come from the same repo's API, never from a URL a payload points elsewhere.
-const ASSET_URL_PREFIX = 'https://api.github.com/repos/Second-Hand-Friends/kleinanzeigen-bot/releases/assets/';
+const assetUrlPrefix = (repo: string) => `https://api.github.com/repos/${repo}/releases/assets/`.toLowerCase();
 
 // Lenient per asset: an unrelated asset with odd fields must not hide the one we need.
 const GitHubRelease = z.object({
@@ -38,13 +37,13 @@ export interface ReleaseAsset {
  * Pick one asset from a release payload (`GET /releases/tags/<tag>`). Throws when the asset or its `sha256:` digest
  * is missing, so callers never install a binary they cannot verify.
  */
-export function findReleaseAsset(release: unknown, name: string): ReleaseAsset {
+export function findReleaseAsset(release: unknown, name: string, repo: string = DEFAULT_BOT_REPO): ReleaseAsset {
   const parsed = GitHubRelease.safeParse(release);
   const asset = parsed.success ? parsed.data.assets.find((a) => a.name === name) : undefined;
   if (!asset) {
     throw new Error(`Datei ${name} fehlt im Release`);
   }
-  if (!asset.url.startsWith(ASSET_URL_PREFIX)) {
+  if (!asset.url.toLowerCase().startsWith(assetUrlPrefix(repo))) {
     throw new Error(`Unerwartete Download-Adresse für ${name}`);
   }
   if (typeof asset.size !== 'number' || !Number.isInteger(asset.size) || asset.size <= 0) {

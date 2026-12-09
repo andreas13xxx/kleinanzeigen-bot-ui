@@ -6,6 +6,7 @@ import {
   BOT_CHANNELS, channelUpdateState, defaultChannelChoice, inferInstalledChannel, readInstalledChannel, sha256File,
   type BotChannel, type ChannelUpdateState,
 } from '@/lib/bot/bot-channel';
+import { readBotRepo } from '@/lib/bot/bot-repo';
 import { BOT_DIR, BOT_CMD } from '@/lib/bot/bot-update';
 
 /**
@@ -21,16 +22,17 @@ export async function GET(request: NextRequest) {
     }
 
     const assetName = botAssetName();
+    const repo = readBotRepo(BOT_DIR);
     let releases: unknown[];
     try {
-      releases = await Promise.all(BOT_CHANNELS.map((c) => fetchRelease(c, 15_000)));
+      releases = await Promise.all(BOT_CHANNELS.map((c) => fetchRelease(c, 15_000, repo)));
     } catch {
       return NextResponse.json({ detail: 'GitHub ist nicht erreichbar – die Release-Daten konnten nicht abgerufen werden.', reason: 'unreachable' }, { status: 502 });
     }
     const installedSha = await sha256File(BOT_CMD);
     let shas: Record<BotChannel, string>;
     try {
-      shas = Object.fromEntries(BOT_CHANNELS.map((c, i) => [c, findReleaseAsset(releases[i], assetName).sha256])) as Record<BotChannel, string>;
+      shas = Object.fromEntries(BOT_CHANNELS.map((c, i) => [c, findReleaseAsset(releases[i], assetName, repo).sha256])) as Record<BotChannel, string>;
     } catch {
       return NextResponse.json({ detail: `Für diese Plattform gibt es im Release keine geprüfte Datei (${assetName}).`, reason: 'no-asset' }, { status: 502 });
     }

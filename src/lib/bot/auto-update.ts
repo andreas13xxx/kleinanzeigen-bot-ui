@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { readInstalledChannel, sha256File, type BotChannel } from '@/lib/bot/bot-channel';
 import { fetchRelease, findReleaseAsset, botAssetName } from '@/lib/bot/release-asset';
+import { readBotRepo } from '@/lib/bot/bot-repo';
 import { startBotUpdateJob } from '@/lib/bot/bot-update';
 import { isQueueBusy } from '@/lib/bot/queue';
 import { sleep } from '@/lib/browser/cdp';
@@ -50,7 +51,8 @@ export async function updateBotAfterAppUpdate(opts: {
   const channel = autoUpdateChannel(opts.botDir);
   let releaseSha: string;
   try {
-    releaseSha = findReleaseAsset(await fetchRelease(channel, RELEASE_LOOKUP_TIMEOUT_MS), botAssetName()).sha256;
+    const repo = readBotRepo(opts.botDir);
+    releaseSha = findReleaseAsset(await fetchRelease(channel, RELEASE_LOOKUP_TIMEOUT_MS, repo), botAssetName(), repo).sha256;
   } catch {
     return 'offline';
   }
