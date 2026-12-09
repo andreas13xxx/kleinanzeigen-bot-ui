@@ -6,6 +6,7 @@ import cryptoModule from 'crypto';
 import type { Job } from '@/types/bot';
 import { jobs, cleanupJobs, generateJobId } from '@/lib/bot/jobs';
 import { fetchRelease, findReleaseAsset, botAssetName } from '@/lib/bot/release-asset';
+import { readBotRepo } from '@/lib/bot/bot-repo';
 import { writeInstalledChannel, type BotChannel } from '@/lib/bot/bot-channel';
 import { describeExecFailure } from '@/lib/bot/process-done';
 import { exitCodeHints } from '@/lib/bot/diagnostics';
@@ -88,13 +89,15 @@ async function runBotUpdate(jobId: string, channel: BotChannel, cleanProfile: bo
       // Bot might not exist yet
     }
     log(`Aktuelle Version: ${oldVersion}`);
+    const repo = readBotRepo(BOT_DIR);
+    log(`Quelle: ${repo}`);
     log(`Channel: ${channel}`);
     log(`Plattform: ${assetName.replace('kleinanzeigen-bot-', '')}`);
     log('');
 
     // Step 2: Resolve the asset and its SHA256 digest via the release API
     log('Release-Daten abrufen…');
-    const asset = findReleaseAsset(await fetchRelease(channel, FETCH_TIMEOUT_MS), assetName);
+    const asset = findReleaseAsset(await fetchRelease(channel, FETCH_TIMEOUT_MS, repo), assetName, repo);
     log(`  Erwartete SHA256: ${asset.sha256.slice(0, 16)}…`);
 
     // Step 3: Download binary

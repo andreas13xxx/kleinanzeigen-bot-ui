@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api/client';
 import { formatDay } from '@/lib/format-date';
-import { Modal, ModalStack, Button, Select, TextLink, UiIcon, useToast } from '@/components/ui';
+import { Modal, ModalStack, Button, Input, Select, TextLink, UiIcon, useToast } from '@/components/ui';
 import { JobOutputModal } from '@/components/bot/JobOutputModal';
 import type { Job } from '@/types/bot';
 import type { CompatibilityResult } from '@/lib/bot/compatibility';
@@ -90,6 +90,42 @@ export function AboutModal({ open, onClose }: Props) {
       setChannelStatus('error');
     }
   }, []);
+
+  // Admin-only: GitHub repo the bot comes from (null = not an admin, field hidden).
+  const [botRepo, setBotRepo] = useState<string | null>(null);
+  const [botRepoInput, setBotRepoInput] = useState('');
+  const [botRepoError, setBotRepoError] = useState<string | null>(null);
+  const [savingRepo, setSavingRepo] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setBotRepoError(null);
+    api.get<{ repo: string }>('/api/bot/bot-repo')
+      .then((r) => {
+        const repo = typeof r?.repo === 'string' ? r.repo : null;
+        setBotRepo(repo);
+        setBotRepoInput(repo ?? '');
+      })
+      .catch(() => setBotRepo(null));
+  }, [open]);
+
+  const handleSaveRepo = useCallback(async () => {
+    setSavingRepo(true);
+    setBotRepoError(null);
+    try {
+      const r = await api.put<{ repo: string }>('/api/bot/bot-repo', { repo: botRepoInput });
+      setBotRepo(r.repo);
+      setBotRepoInput(r.repo);
+      setChannelStatus(null);
+      setCompatResult(null);
+      setUpdateDone(null);
+      await checkBotUpdate();
+    } catch (err) {
+      setBotRepoError(err instanceof Error && err.message ? err.message : 'Speichern fehlgeschlagen.');
+    } finally {
+      setSavingRepo(false);
+    }
+  }, [botRepoInput, checkBotUpdate]);
 
   const checkGuiUpdate = useCallback(async () => {
     try {
@@ -279,6 +315,31 @@ export function AboutModal({ open, onClose }: Props) {
               </div>
             )}
           </div>
+
+          {botRepo !== null && (
+            <div>
+              <Input
+                label="Bot-Quelle (GitHub-Repo)"
+                value={botRepoInput}
+                onChange={(e) => setBotRepoInput(e.target.value)}
+                placeholder="Second-Hand-Friends/kleinanzeigen-bot"
+                error={botRepoError ?? undefined}
+                hint="Besitzer/Name. Das Repo braucht Releases „latest“ und „preview“ mit der Bot-Datei. Leer = Original."
+                disabled={updatingBot || savingRepo}
+                spellCheck={false}
+                autoCapitalize="none"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                loading={savingRepo}
+                disabled={savingRepo || updatingBot || botRepoInput.trim() === botRepo}
+                onClick={handleSaveRepo}
+              >
+                Quelle speichern und prüfen
+              </Button>
+            </div>
+          )}
 
           {/* App mode of this device; the link opens the feature list on the „Profil“ page */}
           <div className={`${styles.resultRow} ${styles.resultNeutral}`}>
