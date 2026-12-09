@@ -2,7 +2,37 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { readConfig, writeConfig, writeUserConfig, buildConfig, buildServerConfig, BROWSER_DEFAULTS, applyProductDefaults, isEnvPlaceholder } from '../config';
+import { readConfig, writeConfig, writeUserConfig, buildConfig, buildServerConfig, BROWSER_DEFAULTS, applyProductDefaults, isEnvPlaceholder, timeoutMultiplierFromEnv, applyEnvOverrides } from '../config';
+
+describe('BOT_TIMEOUT_MULTIPLIER', () => {
+  it('parses a sane factor', () => {
+    expect(timeoutMultiplierFromEnv('3')).toBe(3);
+    expect(timeoutMultiplierFromEnv('1.5')).toBe(1.5);
+  });
+
+  it('treats unset and empty as "not configured" (compose passes an empty string)', () => {
+    expect(timeoutMultiplierFromEnv(undefined)).toBeUndefined();
+    expect(timeoutMultiplierFromEnv('')).toBeUndefined();
+    expect(timeoutMultiplierFromEnv('  ')).toBeUndefined();
+  });
+
+  it('rejects nonsense instead of passing it to the bot', () => {
+    expect(timeoutMultiplierFromEnv('abc')).toBeUndefined();
+    expect(timeoutMultiplierFromEnv('0')).toBeUndefined();
+    expect(timeoutMultiplierFromEnv('-2')).toBeUndefined();
+    expect(timeoutMultiplierFromEnv('1000')).toBeUndefined();
+  });
+
+  it('overrides the file value but keeps the other timeouts', () => {
+    const merged = applyEnvOverrides({ timeouts: { multiplier: 1, page_load: 15 } }, 3);
+    expect(merged.timeouts).toEqual({ multiplier: 3, page_load: 15 });
+  });
+
+  it('leaves the config untouched when nothing is configured', () => {
+    const config = { timeouts: { multiplier: 1 } };
+    expect(applyEnvOverrides(config, undefined)).toBe(config);
+  });
+});
 
 let tmpDir: string;
 

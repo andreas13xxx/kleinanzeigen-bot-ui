@@ -25,7 +25,8 @@ export async function GET(request: NextRequest) {
     // Cookie-only session recovery: restore a session from valid disk/VNC cookies without launching a browser (safe while the
     // bot is busy; in visible mode it connects messaging from the warm VNC browser). Raced against a 3s timeout.
     // A real browser login only happens on the explicit "Anmelden" action (POST).
-    if (status.status === 'not_started' || status.status === 'error') {
+    // A browserless session without a user never had a login: let it adopt the cookies the bot saved.
+    if (status.status === 'not_started' || status.status === 'error' || (status.status === 'browserless' && !status.userId)) {
       try {
         await Promise.race([
           ensureSession(user.workspace, { cookieOnly: true }),

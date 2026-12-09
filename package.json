@@ -1,6 +1,6 @@
 {
   "name": "kleinanzeigen-bot-ui",
-  "version": "3.0.0",
+  "version": "3.0.0-fork1",
   "description": "Web UI for kleinanzeigen-bot — manage ads, run bot commands, AI messaging, and scheduling via a modern Next.js dashboard",
   "author": "BKD3sign",
   "license": "AGPL-3.0",
@@ -40,13 +40,16 @@
     "react-hook-form": "^7.72.1",
     "sharp": "^0.35.4",
     "web-push": "^4.0.0",
-    "ws": "^8.20.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "overrides": {
     "postcss": ">=8.5.23",
     "esbuild": "^0.28.1",
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.4",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.1"
+    }
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -64,6 +67,6 @@
     "jsdom": "^25.0.1",
     "sass": "^1.99.0",
     "typescript": "^5.7.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

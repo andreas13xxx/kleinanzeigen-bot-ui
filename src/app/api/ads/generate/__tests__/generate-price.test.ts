@@ -22,6 +22,9 @@ vi.mock('@/lib/yaml/config', async (importOriginal) => ({
 
 import { POST } from '../route';
 
+// Compare the parsed origin, not a string prefix (CodeQL js/incomplete-url-substring-sanitization).
+const isAiUrl = (url: unknown): boolean => URL.canParse(String(url)) && new URL(String(url)).origin === 'https://ai.example.invalid';
+
 const catalog = {
   meta: {},
   shared_attributes: {},
@@ -34,7 +37,7 @@ const guessed = { uvp: 99, market_low: 10, market_high: 20, suggestion: 15, cond
 
 function mockAi(ad: Record<string, unknown>) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    if (!String(url).startsWith('https://ai.example.invalid')) return new Response('{}', { status: 404 });
+    if (!isAiUrl(url)) return new Response('{}', { status: 404 });
     const content = JSON.parse(String(init?.body)).temperature === 0.7 ? JSON.stringify(ad) : '1';
     return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
   });

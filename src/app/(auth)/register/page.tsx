@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '@/hooks/useAuth';
 import { api } from '@/lib/api/client';
+import type { z } from 'zod';
 import { registerSchema, type RegisterInput } from '@/validation/schemas';
 import { BrandMark, Button, Input } from '@/components/ui';
 import type { AuthResponse } from '@/types/auth';
@@ -32,7 +33,7 @@ function RegisterForm() {
     register: registerField,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<RegisterInput>({
+  } = useForm<z.input<typeof registerSchema>, unknown, RegisterInput>({
     resolver: zodResolver(registerSchema),
     defaultValues: {
       invite_token: inviteToken,

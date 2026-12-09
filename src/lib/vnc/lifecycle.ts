@@ -31,6 +31,14 @@ const X_SERVER_READY_TIMEOUT_MS = 20_000;
 const XVNC_TERM_GRACE_MS = 2_000;
 const XVNC_TERM_POLL_MS = 100;
 
+// Initial Xvnc framebuffer. kleinanzeigen.de serves its mobile layout below 768 px, which hides the
+// page header and makes the bot's login navigation time out — so the default must be wider than
+// that. A connected noVNC viewer (resize=remote) still resizes it to the modal afterwards.
+const DEFAULT_VNC_GEOMETRY = '1280x900';
+export function vncGeometry(raw: string | undefined = process.env.VNC_GEOMETRY): string {
+  return raw && /^\d{3,4}x\d{3,4}$/.test(raw) ? raw : DEFAULT_VNC_GEOMETRY;
+}
+
 export interface VncSession {
   workspace: string;
   display: number;
@@ -165,7 +173,7 @@ export async function ensureDesktopGeometry(display: number): Promise<void> {
     const current = execFileSync('xrandr', ['--display', `:${display}`, '--current'], { encoding: 'utf-8' });
     const width = /current (\d+) x \d+/.exec(current)?.[1];
     if (width && Number(width) >= 768) return;
-    execFileSync('xrandr', ['--display', `:${display}`, '-s', '1280x800']);
+    execFileSync('xrandr', ['--display', `:${display}`, '-s', vncGeometry()]);
   } catch {
     // noVNC reconnects re-fit the window anyway; worst case the bot runs on the
     // shrunken layout as before this guard existed
@@ -332,7 +340,7 @@ async function bringUpDisplay(workspace: string): Promise<VncEntry> {
       [
         `:${display}`,
         // Below 768px wide kleinanzeigen.de serves its mobile layout: the page header is not rendered and the bot's login navigation times out.
-        '-geometry', '1280x800',
+        '-geometry', vncGeometry(),
         '-depth', '24',
         '-SecurityTypes', 'None',
         '-AlwaysShared',

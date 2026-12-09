@@ -69,6 +69,12 @@ export async function POST(request: NextRequest) {
     // Resolve before writing anything: an unknown/foreign path fails with 403/404.
     const appDraft = appDraftFile ? findAppDraft(ws, resolveDownloadDir(ws), appDraftFile) : null;
 
+    // Reject path-traversal in image names before touching the filesystem
+    const badImage = (ad.images ?? []).find((img) => typeof img !== 'string' || !isSafeFileName(img));
+    if (badImage !== undefined) {
+      return NextResponse.json({ detail: `Ungültiger Bildname: ${String(badImage)}` }, { status: 400 });
+    }
+
     // Fill missing contact fields from config ad_defaults
     if (!ad.contact_name || !ad.contact_zipcode || !ad.contact_location) {
       const config = readMergedConfig(ws);

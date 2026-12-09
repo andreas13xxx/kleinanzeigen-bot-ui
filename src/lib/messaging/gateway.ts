@@ -251,6 +251,9 @@ export async function ensureSession(
   // browser is launched for them). The access token is renewed ahead of time: in the background while it
   // is still valid, awaited once it has run out.
   if (existing && (existing.status === 'ready' || existing.status === 'browserless')) {
+    // Never had a session (the bot took the browser while messaging was still starting): the bot's login
+    // has usually saved valid cookies by now — adopt them so the inbox loads instead of an endless spinner.
+    if (existing.status === 'browserless' && !existing.userId) adoptSavedSession(workspace, existing, 0);
     if (isAccessTokenExpired(existing.cookies)) await renewSession(workspace, existing);
     else void renewSession(workspace, existing);
     return existing;

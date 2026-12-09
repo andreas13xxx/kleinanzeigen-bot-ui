@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_AI_IMAGES, MAX_AD_IMAGES } from '@/lib/images/formats';
 import { checkSellDirectly } from '@/lib/ads/sellDirectly';
+import { isKnownShippingOption } from '@/lib/shipping';
 import { isPricelessType } from '@/lib/ads/category-rules';
 import { isSafeImagePattern } from '@/lib/images/pattern';
 import { isValidCategoryArg } from '@/lib/bot/category-arg';
@@ -83,6 +84,18 @@ const adCreateBaseSchema = z.object({
   auto_price_reduction: autoPriceReductionSchema.nullable().optional(),
 });
 
+// The bot aborts the ad with a KeyError on unknown carrier codes (e.g. "Standard Shipping").
+function checkShippingOptions(data: { shipping_options?: string[] | null }, ctx: z.RefinementCtx): void {
+  const unknown = (data.shipping_options ?? []).filter((o) => !isKnownShippingOption(o));
+  if (unknown.length > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `Unbekannte Versandoption: ${unknown.join(', ')}. Bitte Paketgröße neu wählen.`,
+      path: ['shipping_options'],
+    });
+  }
+}
+
 export const adCreateSchema = adCreateBaseSchema.superRefine((data, ctx) => {
   // A wanted ad has no package sizes: only its shipping type counts.
   if (data.shipping_type === 'SHIPPING' && data.type !== 'WANTED') {
@@ -100,6 +113,8 @@ export const adCreateSchema = adCreateBaseSchema.superRefine((data, ctx) => {
   if (data.price === undefined && !isPricelessType(data.price_type)) {
     ctx.addIssue({ code: 'custom', message: 'Preis muss eine Zahl sein', path: ['price'] });
   }
+
+  checkShippingOptions(data, ctx);
 
   // A price reduction needs a price to reduce.
   if (data.auto_price_reduction?.enabled && isPricelessType(data.price_type)) {
@@ -137,7 +152,8 @@ function partialWithoutDefaults<T extends z.ZodRawShape>(schema: z.ZodObject<T>)
   return z.object(shape) as unknown as z.ZodObject<WithoutDefaults<T>>;
 }
 
-export const adUpdateSchema = partialWithoutDefaults(adCreateBaseSchema);
+// Updates are partial, so shipping_options is only checked when the field is sent.
+export const adUpdateSchema = partialWithoutDefaults(adCreateBaseSchema).superRefine(checkShippingOptions);
 
 // Bot schemas
 export const publishOptionsSchema = z.object({

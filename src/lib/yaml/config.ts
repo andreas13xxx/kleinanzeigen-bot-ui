@@ -64,6 +64,28 @@ export const BROWSER_DEFAULTS: Record<string, unknown> = {
 };
 
 /**
+ * Timeout factor from the BOT_TIMEOUT_MULTIPLIER environment variable, or undefined when it is
+ * unset or not a sane number. Lets slow hosts (small VMs, NAS) stretch every bot timeout from
+ * the compose file instead of hand-editing config.yaml, which the setup wizard can overwrite.
+ */
+export function timeoutMultiplierFromEnv(raw: string | undefined = process.env.BOT_TIMEOUT_MULTIPLIER): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 1 || value > 10) {
+    console.warn(`[config] BOT_TIMEOUT_MULTIPLIER=${JSON.stringify(raw)} ignored — expected a number between 1 and 10`);
+    return undefined;
+  }
+  return value;
+}
+
+/** Operator overrides from the environment; they win over config.yaml on purpose. */
+export function applyEnvOverrides(config: Record<string, unknown>, multiplier = timeoutMultiplierFromEnv()): Record<string, unknown> {
+  if (multiplier === undefined) return config;
+  const timeouts = { ...((config.timeouts as Record<string, unknown>) ?? {}), multiplier };
+  return { ...config, timeouts };
+}
+
+/**
  * Read config.yaml from a workspace directory.
  */
 export function readConfig(workspace: string): Record<string, unknown> {
@@ -130,7 +152,7 @@ export function readMergedConfig(workspace: string): Record<string, unknown> {
     );
   }
 
-  return config;
+  return applyEnvOverrides(config);
 }
 
 /**
@@ -267,8 +289,11 @@ export function loadBotDefaults(): Record<string, unknown> {
     botDefaultsCache = applyProductDefaults(parsed);
     botDefaultsFallback = null;
     return botDefaultsCache;
-  } catch {
-    // Bot not installed or create-config failed — use the hardcoded fallback, ask the bot again later
+  } catch (err) {
+    // Bot not installed or create-config failed — use the hardcoded fallback, ask the bot again later.
+    // Say so: silently running on stale defaults hid a wrong BOT_CMD / missing binary before.
+    const reason = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    console.warn(`[config] bot defaults unavailable (${process.env.BOT_CMD ?? 'kleinanzeigen-bot'}): ${reason} — using built-in defaults`);
     botDefaultsFallback = { value: applyProductDefaults(CONFIG_DEFAULTS), retryAt: Date.now() + BOT_DEFAULTS_RETRY_MS };
     return botDefaultsFallback.value;
   } finally {

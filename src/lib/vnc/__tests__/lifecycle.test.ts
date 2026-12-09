@@ -108,7 +108,7 @@ vi.mock('@/lib/messaging/gateway', () => ({
 const { mockRetryDeferredSyncFn } = vi.hoisted(() => ({ mockRetryDeferredSyncFn: vi.fn() }));
 vi.mock('@/lib/stats/live-sync', () => ({ retryDeferredSync: mockRetryDeferredSyncFn }));
 
-import { startVncLogin, stopVncLogin, getVncSession, ensureDesktopGeometry, startVncDisplay, stopVncKiosk, getVncKioskPort, isVncKioskActive, VNC_IDLE_MS } from '../lifecycle';
+import { startVncLogin, stopVncLogin, getVncSession, ensureDesktopGeometry, vncGeometry, startVncDisplay, stopVncKiosk, getVncKioskPort, isVncKioskActive, VNC_IDLE_MS } from '../lifecycle';
 import { getLoginLoop, clearLoginLoop, setLoginLoop } from '../loop-state';
 import { existsSync } from 'fs';
 import { EventEmitter } from 'events';
@@ -565,7 +565,7 @@ describe('ensureDesktopGeometry', () => {
     await ensureDesktopGeometry(90);
     const calls = xrandrCalls();
     expect(calls[0][1]).toContain('--current');
-    expect(calls[1][1]).toEqual(expect.arrayContaining(['-s', '1280x800']));
+    expect(calls[1][1]).toEqual(expect.arrayContaining(['-s', '1280x900']));
   });
 
   it('keeps a desktop-sized framebuffer untouched', async () => {
@@ -783,5 +783,22 @@ describe('idle kiosk reaper', () => {
       killSpy.mockRestore();
       info.mockRestore();
     }
+  });
+});
+
+describe('vncGeometry', () => {
+  it('defaults to a desktop-width framebuffer (kleinanzeigen.de switches to mobile below 768 px)', () => {
+    expect(vncGeometry(undefined)).toBe('1280x900');
+    expect(Number(vncGeometry(undefined).split('x')[0])).toBeGreaterThanOrEqual(768);
+  });
+
+  it('accepts a valid VNC_GEOMETRY override', () => {
+    expect(vncGeometry('1920x1080')).toBe('1920x1080');
+  });
+
+  it('falls back to the default for malformed values (never passed to Xvnc)', () => {
+    expect(vncGeometry('big')).toBe('1280x900');
+    expect(vncGeometry('1280x900; rm -rf /')).toBe('1280x900');
+    expect(vncGeometry('')).toBe('1280x900');
   });
 });

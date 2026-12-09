@@ -27,6 +27,9 @@ vi.mock('@/lib/yaml/config', async (importOriginal) => ({
 import { POST } from '../route';
 import { AI_DEFAULTS } from '@/lib/yaml/config';
 
+// Compare the parsed origin, not a string prefix (CodeQL js/incomplete-url-substring-sanitization).
+const isAiUrl = (url: unknown): boolean => URL.canParse(String(url)) && new URL(String(url)).origin === 'https://ai.example.invalid';
+
 const catalog = {
   meta: {},
   shared_attributes: {},
@@ -42,7 +45,7 @@ function mockAi(walkAnswers: string[]) {
   const bodies: Array<{ response_format?: unknown }> = [];
   let walk = 0;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    if (!String(url).startsWith('https://ai.example.invalid')) return new Response('{}', { status: 404 });
+    if (!isAiUrl(url)) return new Response('{}', { status: 404 });
     const body = JSON.parse(String(init?.body));
     bodies.push(body);
     const content = body.response_format?.type === 'json_object' && body.temperature === 0.7
@@ -94,7 +97,7 @@ describe('POST /api/ads/generate category', () => {
     workspace.catalog = ruled;
     // The text call (temperature 0.7) returns the ad; every category list is answered with "1".
     const text = (ad: Record<string, unknown>) => vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (!String(url).startsWith('https://ai.example.invalid')) return new Response('{}', { status: 404 });
+      if (!isAiUrl(url)) return new Response('{}', { status: 404 });
       const content = JSON.parse(String(init?.body)).temperature === 0.7 ? JSON.stringify(ad) : '1';
       return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
     });
@@ -132,7 +135,7 @@ describe('POST /api/ads/generate category', () => {
       writeSessionFile(workspace.dir, 'access_token=x', 1);
       let kaCalls = 0;
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-        if (!String(url).startsWith('https://ai.example.invalid')) {
+        if (!isAiUrl(url)) {
           kaCalls++;
           return new Response(JSON.stringify(recorded));
         }
@@ -183,7 +186,7 @@ describe('POST /api/ads/generate category', () => {
     workspace.catalog = catalog;
     const bodies: Array<{ messages: Array<{ content: unknown }> }> = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (!String(url).startsWith('https://ai.example.invalid')) return new Response('{}', { status: 404 });
+      if (!isAiUrl(url)) return new Response('{}', { status: 404 });
       const body = JSON.parse(String(init?.body));
       bodies.push(body);
       const sendsPhotos = JSON.stringify(body.messages).includes('image_url');
@@ -209,7 +212,7 @@ describe('POST /api/ads/generate category', () => {
       categories: { '210/217/damen': { category_name: 'Auto, Rad & Boot > Räder > Damen', group: '', depth: 3, attributes: [], shared: ['condition_s'] } },
     } as unknown as Catalog;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (!String(url).startsWith('https://ai.example.invalid')) return new Response('{}', { status: 404 });
+      if (!isAiUrl(url)) return new Response('{}', { status: 404 });
       const body = JSON.parse(String(init?.body));
       const content = body.temperature === 0.7 ? JSON.stringify({ title: 'Damenrad', description: 'gut' }) : 'null';
       return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
@@ -228,7 +231,7 @@ describe('POST /api/ads/generate category', () => {
       categories: { '210/217/damen': { category_name: 'Auto, Rad & Boot > Räder > Damen', group: '', depth: 3, attributes: [], shared: ['condition_s'] } },
     } as unknown as Catalog;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (!String(url).startsWith('https://ai.example.invalid')) return new Response('{}', { status: 404 });
+      if (!isAiUrl(url)) return new Response('{}', { status: 404 });
       const body = JSON.parse(String(init?.body));
       const content = body.temperature === 0.7
         ? JSON.stringify({ title: 'Damenrad', description: 'Schönes Rad.\nZustand: neuwertig\nAbholung möglich' })

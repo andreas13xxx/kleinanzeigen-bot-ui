@@ -63,3 +63,8 @@ export function detectSizeGroup(opts: string[]): ShippingSizeId | null {
   }
   return null;
 }
+
+/** True when the value is a carrier code the bot understands (e.g. 'DHL_2'). */
+export function isKnownShippingOption(value: string): boolean {
+  return SHIPPING_SIZES.some((s) => s.carriers.some((c) => c.value === value));
+}

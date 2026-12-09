@@ -26,6 +26,15 @@ function drivePgrep(next: () => { out?: string; err?: Error }): void {
   }) as unknown as typeof execFile);
 }
 function pgrepReturns(stdout: string): void { drivePgrep(() => ({ out: stdout })); }
+
+/** Platform without a readable /proc (macOS, Windows). The CI runner has real processes 111/222 whose /proc entries would leak in. */
+function hideProc() {
+  const real = fs.readFileSync;
+  return vi.spyOn(fs, 'readFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (String(p).startsWith('/proc/')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    return (real as (...a: unknown[]) => unknown)(p, ...rest);
+  }) as typeof fs.readFileSync);
+}
 function pgrepThrows(err: Error): void { drivePgrep(() => ({ err })); }
 function pgrepExit1(): Error {
   return Object.assign(new Error('Command failed'), { code: 1 });
@@ -303,6 +312,7 @@ describe('killOrphanedChromium', () => {
       if (sig === 'SIGTERM') alive.clear();
       return true;
     }) as typeof process.kill);
+    const readSpy = hideProc();
     pgrepReturns('222\n111\n');
 
     const done = killOrphanedChromium('/workspace');
@@ -311,6 +321,7 @@ describe('killOrphanedChromium', () => {
 
     expect(killSpy.mock.calls.filter((c) => c[1] === 'SIGTERM')).toEqual([[111, 'SIGTERM']]);
     killSpy.mockRestore();
+    readSpy.mockRestore();
     vi.useRealTimers();
   });
 
@@ -344,6 +355,7 @@ describe('killOrphanedChromium', () => {
   it('kills the survivors (main and helpers) hard once the grace period is over', async () => {
     vi.useFakeTimers();
     const killSpy = vi.spyOn(process, 'kill').mockReturnValue(true); // nobody dies
+    const readSpy = hideProc();
     pgrepReturns('111\n222\n');
 
     const done = killOrphanedChromium('/workspace');
@@ -354,6 +366,7 @@ describe('killOrphanedChromium', () => {
     expect(killSpy).toHaveBeenCalledWith(111, 'SIGKILL');
     expect(killSpy).toHaveBeenCalledWith(222, 'SIGKILL');
     killSpy.mockRestore();
+    readSpy.mockRestore();
     vi.useRealTimers();
   });
 

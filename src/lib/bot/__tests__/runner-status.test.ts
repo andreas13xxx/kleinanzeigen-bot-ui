@@ -63,6 +63,14 @@ describe('detectJobStatus', () => {
     expect(detectJobStatus(output, 0)).toBe('completed');
   });
 
+  it('exit 0 with a [FEHLER] line is not completed (per-ad error)', () => {
+    const output = [
+      '2026-11-29 05:33:58,385 [INFO] Veröffentliche Anzeige [Blu-ray]...',
+      '2026-11-29 05:34:49,004 [FEHLER] KeyError: "Unbekannte Versandoption(en)"',
+    ].join('\n');
+    expect(detectJobStatus(output, 0)).toBe('completed_with_errors');
+  });
+
   it('detects standalone FEHLER in INFO lines', () => {
     const output = '[INFO] FEHLER beim Hochladen des Bildes\n';
     expect(detectJobStatus(output, 0)).toBe('completed_with_errors');
@@ -164,10 +172,10 @@ describe('detectJobStatus per-ad commands', () => {
     // Other commands keep counting skips as neither.
     expect(detectJobStatus("[WARNUNG]  -> ÜBERSPRUNGEN: Anzeige 'X' (ID: 1) nicht gefunden\n[INFO]  -> ERFOLG: Anzeige 'Y' (ID: 2) gelöscht", 0, 'delete')).toBe('completed');
   });
-  it('publish keeps the summary rule', () => {
+  it('publish keeps the summary rule, counting [FEHLER] lines (fork #45)', () => {
     const out = ['[FEHLER]  -> FEHLER: irgendwas', '[INFO]  -> ERFOLG: Anzeige veröffentlicht'].join('\n');
     expect(detectJobStatus(out, 0, 'publish')).toBe(detectJobStatus(out, 0));
-    expect(detectJobStatus(out, 0, 'publish')).toBe('completed');
+    expect(detectJobStatus(out, 0, 'publish')).toBe('completed_with_errors');
   });
   it('finalJobStatus passes the command; browser errors keep priority', () => {
     const out = ['[INFO]  -> ERFOLG: Anzeige mit ID 1 verlängert', '[FEHLER]  -> FEHLER: ID 2 konnte nicht bestätigt werden'].join('\n');

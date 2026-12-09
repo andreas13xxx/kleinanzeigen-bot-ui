@@ -100,11 +100,14 @@ export async function POST(request: NextRequest) {
     if (resolvedImages.length > 0 && resolvedSourceAdPath) {
       const sourceAdDir = path.dirname(resolvedSourceAdPath);
       for (const imgName of resolvedImages) {
-        const src = resolveExistingPath(path.join(sourceAdDir, imgName));
-        const dest = path.join(tplDir, imgName);
         try {
-          if (src) fs.copyFileSync(src, dest);
-        } catch { /* skip unreadable files */ }
+          const src = resolveExistingPath(validatePathWithin(path.join(sourceAdDir, imgName), sourceAdDir));
+          const dest = validatePathWithin(path.join(tplDir, imgName), tplDir);
+          if (src) {
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.copyFileSync(src, dest);
+          }
+        } catch { /* skip unreadable or out-of-tree files */ }
       }
     }
 

@@ -97,7 +97,9 @@ export function detectJobStatus(
   }
   const resultLines = output.split('\n')
     .map(l => l.replace(RUNNER_TS_START, ''))
-    .filter(l => /^\[(INFO|WARNUNG)\]/.test(l.trimStart()))
+    // [FEHLER] counts too: the bot logs per-ad errors (e.g. KeyError for an unknown shipping
+    // option) there and still exits 0, which used to leave the job green.
+    .filter(l => /^\[(INFO|WARNUNG|FEHLER)\]/.test(l.trimStart()))
     .join('\n');
   const hasSuccesses = /ERFOLG|erfolgreich|successfully/i.test(resultLines);
   const hasFailures = /\bfehlgeschlagen\b|\bfailed\b|\bFEHLER\b|\bTimeoutError\b/i.test(resultLines) &&
