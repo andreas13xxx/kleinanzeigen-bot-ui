@@ -45,9 +45,8 @@ function detectBrowserBinary(): string {
  * Default browser configuration for the bot CLI.
  */
 export const BROWSER_DEFAULTS: Record<string, unknown> = {
-  // No --headless here: buildBrowserConfig adds it per run for headless/auto mode and strips it
-  // for visible mode, so a copy in the stored arguments only misleads.
   arguments: [
+    '--headless=new',
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--disable-gpu',
@@ -60,11 +59,8 @@ export const BROWSER_DEFAULTS: Record<string, unknown> = {
   extensions: [],
   user_data_dir: '',
   profile_name: '',
-  // Default browser mode — overridden per workspace via config.yaml browser.mode.
-  // 'visible' because kleinanzeigen.de's login rejects headless browsers (the bot reports
-  // IP_RANGE_BLOCKED although the IP is fine): on a desktop that opens a real window, in Docker
-  // the bot attaches to the Xvnc browser. 'auto' tries headless first and so fails first.
-  mode: 'visible',
+  // Default browser mode — overridden per workspace via config.yaml browser.mode
+  mode: 'auto',
 };
 
 /**

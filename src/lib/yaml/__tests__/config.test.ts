@@ -164,14 +164,10 @@ describe('BROWSER_DEFAULTS', () => {
     expect(BROWSER_DEFAULTS).toHaveProperty('profile_name');
   });
 
-  it('keeps --headless out of the stored arguments (the browser mode adds it per run)', () => {
+  it('has headless in arguments', () => {
     const args = BROWSER_DEFAULTS.arguments as string[];
-    expect(args.some(a => a.startsWith('--headless'))).toBe(false);
+    expect(args).toContain('--headless=new');
     expect(args).toContain('--no-sandbox');
-  });
-
-  it('defaults to the visible browser (headless gets rejected at the kleinanzeigen.de login)', () => {
-    expect(BROWSER_DEFAULTS.mode).toBe('visible');
   });
 
   it('has use_private_window set to false (warm session needs a persistent profile)', () => {

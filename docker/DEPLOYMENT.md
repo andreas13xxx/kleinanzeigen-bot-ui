@@ -84,9 +84,9 @@ These live in the environment (`docker-compose.yml`) so a re-run of the setup wi
 | `VNC_GEOMETRY` | `1280x900` | Size of the visible browser. Keep the width ≥ 768 px, otherwise kleinanzeigen.de serves its mobile layout. |
 | `BOT_AUTO_SYNC` | `true` | Replace the bot in the volume when the image ships a different one. |
 
-The browser mode now defaults to **visible** (fresh installs). Headless logins are rejected by
-kleinanzeigen.de; the bot then reports `IP_RANGE_BLOCKED` even though the IP is fine. Existing
-installs keep whatever `browser.mode` their `config.yaml` has.
+The browser mode defaults to **auto**: the bot starts invisible and, if kleinanzeigen.de rejects the
+headless login (`IP_RANGE_BLOCKED`, captcha), repeats the run once with a visible browser. Choose
+**visible** under Settings if you want it visible from the start.
 
 Failed jobs get a "Hinweise der Bot-UI" block at the end of the job log that translates the usual
 symptoms (rejected headless login, slow page load, narrow viewport, missing Xvnc, locked browser
