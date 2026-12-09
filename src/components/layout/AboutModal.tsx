@@ -101,7 +101,11 @@ export function AboutModal({ open, onClose }: Props) {
     if (!open) return;
     setBotRepoError(null);
     api.get<{ repo: string }>('/api/bot/bot-repo')
-      .then((r) => { setBotRepo(r.repo); setBotRepoInput(r.repo); })
+      .then((r) => {
+        const repo = typeof r?.repo === 'string' ? r.repo : null;
+        setBotRepo(repo);
+        setBotRepoInput(repo ?? '');
+      })
       .catch(() => setBotRepo(null));
   }, [open]);
 
