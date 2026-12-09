@@ -49,7 +49,7 @@ Three layers, because the bot lives in a volume that outlives the image:
    and the download is verified against them.
 2. **You deploy** the new image (below).
 3. **entrypoint.sh** copies the bundled bot into `/workspace/bot/` when the image ships a different
-   bot than the one last synced (`/workspace/bot/.image-bot-version`). A bot updated in-app between
+   bot than the one last synced (`/workspace/bot/.image-bot-sha256`). A bot updated in-app between
    two image builds is kept until the next image brings a new one. `BOT_AUTO_SYNC=false` disables it.
 
 ## Deploying (manual, on docker.fritz.box)

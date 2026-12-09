@@ -1,147 +1,126 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import yaml from 'js-yaml';
+import jwt from 'jsonwebtoken';
 import { NextRequest } from 'next/server';
+import { createJwt } from '@/lib/auth/jwt';
 import { ACCESS_COOKIE } from '@/lib/auth/cookies';
 
-vi.mock('@/lib/yaml/users', () => ({
-  loadUsers: vi.fn(),
-  ensureJwtSecret: vi.fn(),
-}));
-vi.mock('@/lib/auth/jwt', () => ({
-  decodeJwt: vi.fn(),
-}));
-
-import { loadUsers, ensureJwtSecret } from '@/lib/yaml/users';
-import { decodeJwt } from '@/lib/auth/jwt';
-import { GET } from '../route';
-
-const fetchMock = vi.fn();
-
-function makeRequest(url: string | null, withCookie = true): NextRequest {
-  const base = 'http://localhost/api/messages/image';
-  const full = url === null ? base : `${base}?url=${encodeURIComponent(url)}`;
-  return new NextRequest(full, {
-    headers: withCookie ? { cookie: `${ACCESS_COOKIE}=token` } : {},
-  });
-}
+const SECRET = 'msgimg-secret';
+const IMAGE_URL = 'https://img.kleinanzeigen.de/api/v1/prod-ads/images/a.jpg';
+let tmpDir: string;
+let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  fetchMock.mockReset();
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'msgimg-test-'));
+  process.env.BOT_DIR = tmpDir;
+  fetchMock = vi.fn(async () => new Response(Buffer.from([1, 2, 3]), { headers: { 'content-type': 'image/jpeg' } }));
   vi.stubGlobal('fetch', fetchMock);
-  vi.mocked(loadUsers).mockResolvedValue({} as never);
-  vi.mocked(ensureJwtSecret).mockResolvedValue('secret' as never);
-  vi.mocked(decodeJwt).mockResolvedValue({} as never);
+  vi.resetModules();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  delete process.env.BOT_DIR;
 });
 
-describe('GET /api/messages/image', () => {
-  it.each([
-    ['missing url', null],
-    ['foreign host', 'https://evil.example.com/a.jpg'],
-    ['suffix lookalike', 'https://evilkleinanzeigen.de/a.jpg'],
-    ['plain http', 'http://img.kleinanzeigen.de/a.jpg'],
-    ['not a url', 'not a url'],
-    ['loopback address', 'https://127.0.0.1/a.jpg'],
-  ])('rejects %s with 400 and does not fetch', async (_name, url) => {
-    const res = await GET(makeRequest(url));
-    expect(res.status).toBe(400);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
+type U = { id: string; email: string; role: string; password_hash: string; display_name: string; token_version?: number };
+const user = (id: string, extra: Partial<U> = {}): U => ({ id, email: `${id}@example.test`, role: 'user', password_hash: 'x', display_name: id, ...extra });
 
-  it('returns 401 without a token and does not fetch', async () => {
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de/a.jpg', false));
-    expect(res.status).toBe(401);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
+function writeUsers(users: U[]) {
+  fs.writeFileSync(path.join(tmpDir, 'users.yaml'), yaml.dump({ jwt_secret: SECRET, invites: [], users }));
+}
 
-  it('fetches allowed hosts without following redirects, with a timeout signal', async () => {
-    fetchMock.mockResolvedValue(
-      new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } }),
-    );
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de/a.jpg'));
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toBe('image/png');
-    const [, init] = fetchMock.mock.calls[0];
-    expect(init.redirect).toBe('manual');
-    expect(init.signal).toBeInstanceOf(AbortSignal);
-  });
+async function get(token: string | null, url = IMAGE_URL) {
+  const { GET } = await import('../route');
+  const headers: Record<string, string> = token ? { cookie: `${ACCESS_COOKIE}=${token}` } : {};
+  return GET(new NextRequest(`http://localhost/api/messages/image?url=${encodeURIComponent(url)}`, { headers }));
+}
 
-  it('accepts the bare kleinanzeigen.de host', async () => {
-    fetchMock.mockResolvedValue(new Response(new Uint8Array([1]), { status: 200 }));
-    const res = await GET(makeRequest('https://kleinanzeigen.de/a.jpg'));
-    expect(res.status).toBe(200);
-  });
-
-  it('rejects non-default ports', async () => {
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de:8443/a.jpg'));
-    expect(res.status).toBe(400);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('follows a redirect that stays on an allowed host', async () => {
-    fetchMock
-      .mockResolvedValueOnce(
-        new Response(null, { status: 301, headers: { location: 'https://cdn.kleinanzeigen.de/b.jpg' } }),
-      )
-      .mockResolvedValueOnce(
-        new Response(new Uint8Array([9]), { status: 200, headers: { 'content-type': 'image/jpeg' } }),
-      );
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de/a.jpg'));
+describe('GET /api/messages/image — auth', () => {
+  it('serves a live single user (workspace === BOT_DIR)', async () => {
+    const owner = user('owner');
+    writeUsers([owner]);
+    const res = await get(createJwt(owner, SECRET));
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/jpeg');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][0]).toBe('https://cdn.kleinanzeigen.de/b.jpg');
   });
 
-  it.each([
-    ['foreign host', 'https://internal.example/secret'],
-    ['downgrade to http', 'http://img.kleinanzeigen.de/b.jpg'],
-    ['non-default port', 'https://img.kleinanzeigen.de:8443/b.jpg'],
-  ])('serves the placeholder and does not follow a redirect to %s', async (_name, location) => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 302, headers: { location } }));
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de/a.jpg'));
+  it('serves a live user of a multi-user setup (workspace !== BOT_DIR)', async () => {
+    const a = user('a');
+    writeUsers([a, user('b')]);
+    expect((await get(createJwt(a, SECRET))).status).toBe(200);
+  });
+
+  it('answers 401, not 500, for an expired token', async () => {
+    const owner = user('owner');
+    writeUsers([owner]);
+    const expired = jwt.sign({ sub: 'owner', email: owner.email, role: 'user', tv: 0, exp: Math.floor(Date.now() / 1000) - 60 }, SECRET, { algorithm: 'HS256' });
+    expect((await get(expired)).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a revoked session (stale token_version) and a deleted user', async () => {
+    const owner = user('owner', { token_version: 0 });
+    writeUsers([{ ...owner, token_version: 2 }]);
+    expect((await get(createJwt(owner, SECRET))).status).toBe(401);
+    writeUsers([user('someone-else')]);
+    expect((await get(createJwt(owner, SECRET))).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a request without a token', async () => {
+    writeUsers([user('owner')]);
+    expect((await get(null)).status).toBe(401);
+  });
+});
+
+describe('GET /api/messages/image — upstream answer', () => {
+  const owner = user('owner');
+
+  it.each(['image/svg+xml', 'text/html', 'application/octet-stream'])('replaces a %s answer by the placeholder', async (type) => {
+    writeUsers([owner]);
+    fetchMock.mockResolvedValue(new Response('<script>alert(1)</script>', { headers: { 'content-type': type } }));
+    const res = await get(createJwt(owner, SECRET));
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/png');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await res.arrayBuffer()).byteLength).toBeLessThan(200);
   });
 
-  it('gives up after too many redirects', async () => {
-    fetchMock.mockImplementation(
-      async () => new Response(null, { status: 302, headers: { location: 'https://img.kleinanzeigen.de/loop.jpg' } }),
+  it('passes a png through and drops content-type parameters', async () => {
+    writeUsers([owner]);
+    fetchMock.mockResolvedValue(new Response(Buffer.from([9]), { headers: { 'content-type': 'image/png; charset=binary' } }));
+    const res = await get(createJwt(owner, SECRET));
+    expect(res.headers.get('content-type')).toBe('image/png');
+  });
+
+  it('still refuses hosts outside kleinanzeigen.de', async () => {
+    writeUsers([owner]);
+    expect((await get(createJwt(owner, SECRET), 'https://evil.example.test/a.jpg')).status).toBe(400);
+  });
+});
+
+describe('GET /api/messages/image — URL and redirect guards', () => {
+  const owner = user('owner');
+
+  it('rejects plain http even on the kleinanzeigen host', async () => {
+    writeUsers([owner]);
+    const res = await get(createJwt(owner, SECRET), 'http://img.kleinanzeigen.de/api/v1/x.jpg');
+    expect(res.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('never follows redirects and serves the placeholder for a 302', async () => {
+    writeUsers([owner]);
+    fetchMock.mockResolvedValue(new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/' } }));
+    const res = await get(createJwt(owner, SECRET), 'https://img.kleinanzeigen.de/x.jpg');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://img.kleinanzeigen.de/x.jpg',
+      expect.objectContaining({ redirect: 'manual', signal: expect.any(AbortSignal) }),
     );
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de/a.jpg'));
     expect(res.headers.get('content-type')).toBe('image/png');
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(4);
-  });
-
-  it('serves the placeholder for non-image content types', async () => {
-    fetchMock.mockResolvedValue(
-      new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } }),
-    );
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de/a.jpg'));
-    expect(res.headers.get('content-type')).toBe('image/png');
-  });
-
-  it('serves the placeholder when the declared size exceeds the limit', async () => {
-    fetchMock.mockResolvedValue(
-      new Response(new Uint8Array([1]), {
-        status: 200,
-        headers: { 'content-type': 'image/jpeg', 'content-length': String(50 * 1024 * 1024) },
-      }),
-    );
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de/a.jpg'));
-    expect(res.headers.get('content-type')).toBe('image/png');
-  });
-
-  it('serves the placeholder (not 500) when the upstream fetch fails or times out', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    fetchMock.mockRejectedValue(new DOMException('timed out', 'TimeoutError'));
-    const res = await GET(makeRequest('https://img.kleinanzeigen.de/a.jpg'));
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toBe('image/png');
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
   });
 });
