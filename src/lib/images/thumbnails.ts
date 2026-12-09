@@ -74,7 +74,7 @@ export async function getThumbnail(ws: string, srcPath: string, width: ThumbWidt
   }
   try {
     const srcStat = await stat(srcPath);
-    const key = createHash('sha1')
+    const key = createHash('sha256')
       .update(`${path.relative(ws, srcPath)}\0${width}\0${srcStat.mtimeMs}`)
       .digest('hex');
     const dir = thumbCacheDir(ws);

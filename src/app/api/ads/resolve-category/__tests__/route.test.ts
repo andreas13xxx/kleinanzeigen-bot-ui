@@ -36,6 +36,9 @@ vi.mock('@/lib/messaging/gateway', () => ({ kaSessionFetch: async () => null }))
 
 import { POST } from '../route';
 
+// Compare the parsed origin, not a string prefix (CodeQL js/incomplete-url-substring-sanitization).
+const isAiUrl = (url: unknown): boolean => URL.canParse(String(url)) && new URL(String(url)).origin === 'https://ai.example.invalid';
+
 interface AiBody { model: string; messages: Array<{ content: unknown }> }
 const imageParts = (body: AiBody) =>
   body.messages.flatMap((m) => (Array.isArray(m.content) ? (m.content as Array<{ type: string }>) : [])).filter((p) => p.type === 'image_url');
@@ -51,7 +54,7 @@ beforeEach(() => {
   aiBodies = [];
   // The AI answers "1" to every list; Kleinanzeigen answers 403 unless a test says otherwise.
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    if (String(url).startsWith('https://ai.example.invalid')) {
+    if (isAiUrl(url)) {
       aiBodies.push(JSON.parse(String(init?.body)) as AiBody);
       return new Response(JSON.stringify({ choices: [{ message: { content: '1' } }] }));
     }
@@ -129,7 +132,7 @@ describe('POST /api/ads/resolve-category suggestions', () => {
   it("Kleinanzeigen's leaf is not applied when the AI chooses nothing, the chip is the answer", async () => {
     writeSessionFile(state.workspace, 'access_token=x', 1);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
-      String(url).startsWith('https://ai.example.invalid')
+      isAiUrl(url)
         ? new Response(JSON.stringify({ choices: [{ message: { content: 'weiß nicht' } }] }))
         : new Response(JSON.stringify(recorded)));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -151,11 +154,11 @@ describe('POST /api/ads/resolve-category: Kleinanzeigen answers when the AI cann
   const kaOnly = (aiAnswer: () => Response | Promise<Response>) => {
     writeSessionFile(state.workspace, 'access_token=x', 1);
     return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
-      String(url).startsWith('https://ai.example.invalid') ? aiAnswer() : new Response(JSON.stringify(recorded)));
+      isAiUrl(url) ? aiAnswer() : new Response(JSON.stringify(recorded)));
   };
   const chips = { ka_status: 'ok', ka_suggestions: [{ id: '161/173/apple' }, { id: null }, { id: null }] };
   const kaCalls = (spy: { mock: { calls: unknown[][] } }) =>
-    spy.mock.calls.filter(([url]) => !String(url).startsWith('https://ai.example.invalid')).length;
+    spy.mock.calls.filter(([url]) => !isAiUrl(url)).length;
 
   // The recorded answer's first suggestion IS a leaf of the catalog: it must still not be applied.
   const nothing = { category: null, category_source: null, special_attributes: {} };
@@ -196,7 +199,7 @@ describe('POST /api/ads/resolve-category: Kleinanzeigen answers when the AI cann
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ...nothing, ai_error: 'rate', ...chips });
     expect(aiBodies).toHaveLength(0);
-    expect(spy.mock.calls.filter(([url]) => String(url).startsWith('https://ai.example.invalid'))).toHaveLength(0);
+    expect(spy.mock.calls.filter(([url]) => isAiUrl(url))).toHaveLength(0);
     expect(kaCalls(spy)).toBe(1);
   });
 
