@@ -82,6 +82,9 @@ jobs:
           cache-from: type=gha,scope=ci
           cache-to: type=gha,mode=max,scope=ci
 
+      - name: Smoke test
+        run: bash docker/ci-smoke.sh kleinanzeigen-bot-ui:ci
+
       - name: Scan image (fails on fixable HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@v0.36.0
         with:

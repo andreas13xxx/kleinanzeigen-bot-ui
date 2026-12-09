@@ -1,113 +1,166 @@
-/**
- * Turns the bot's cryptic failure output into hints the user can act on.
- *
- * The bot logs the symptom ("Page did not finish loading", "IP_RANGE_BLOCKED", a viewport warning)
- * but not the cause or the fix, and the UI used to show only a status such as "Login erforderlich".
- * Each rule here maps a signature we have actually seen to its usual cause. Pure and exported
- * for unit testing.
- */
+import type { BrowserMode } from '@/lib/bot/browser-mode';
 
+/**
+ * Turns known bot failure messages (as logged under --lang=de, English where the bot does not
+ * translate) into the likely cause and what to do in this app. Shown as "Mögliche Ursache" in the
+ * job dialog for runs that did not complete; healthy runs get no hints.
+ */
 export interface DiagnosticContext {
-  /** Configured browser mode of the run. */
-  browserMode: 'auto' | 'headless' | 'visible';
-  /** Whether the run attached to the Xvnc browser (Docker) instead of opening its own. */
-  attached: boolean;
+  browserMode: BrowserMode;
+  /** The run used a visible browser (desktop window or VNC display), by mode or forced. */
+  visibleRun: boolean;
+  /** The queue already re-ran this job after a browser start failure. */
+  retried: boolean;
+  /** Exit code as a shell reports it (see normalizeExitCode): 132 = killed by SIGILL. */
+  exitCode: number;
+  /** The run already lists its skipped ads with their causes (ad-issues): skip the ad-level rules. */
+  hasAdIssues?: boolean;
 }
+
+/** SIGILL: bot builds before 2026-12-01 need AVX, which older Celeron/Pentium/Atom CPUs lack. */
+const UNSUPPORTED_CPU_EXIT = 132;
+const UNSUPPORTED_CPU_HINT = 'Der Bot ist sofort beim Start abgestürzt (Exit-Code 132: Prozessor-Befehl nicht unterstützt). '
+  + 'Diese Bot-Version braucht AVX, das ältere Prozessoren wie Intel Celeron, Pentium oder Atom nicht haben '
+  + '(kleinanzeigen-bot #1405). Seit dem Bot vom 01.12.2026 behoben: unter Admin → Bot-Update aktualisieren.';
 
 interface Rule {
   test: RegExp;
-  /** Skip the hint when this returns true (e.g. already running the recommended setup). */
-  unless?: (ctx: DiagnosticContext) => boolean;
-  hint: (match: RegExpExecArray, ctx: DiagnosticContext, output: string) => string;
+  hint: (m: RegExpExecArray, ctx: DiagnosticContext) => string | null;
+  /** Explains one ad's failure; shown per ad (ad-issues) when the run names the ad. */
+  adLevel?: boolean;
 }
 
-/** Path of the ad file the bot was loading last — the one a validation error belongs to. */
-function lastLoadedAd(output: string): string | undefined {
-  const all = [...output.matchAll(/Loading ad from \[([^\]]+)\]/g)];
-  return all.at(-1)?.[1];
-}
+const SLOWER_HOST = 'Auf langsamen Rechnern hilft ein größerer Zeitfaktor unter Einstellungen → Browser → Zeitfaktor (z. B. 2× oder 3×).';
+
+/** Kleinanzeigen asked for payment; the job dialog links this hint to the quota card on the dashboard (by identity). */
+export const ORDER_FORM_HINT = 'Kleinanzeigen verlangt für diese Anzeige eine Bezahlung, z. B. weil das Kontingent kostenloser Anzeigen in der Kategorie '
+  + 'erschöpft ist. Der Bot bezahlt nie: im Browser selbst entscheiden oder die Anzeige später einstellen.';
+
+/** Kleinanzeigen turned the invisible browser away (headless detection); a visible run usually passes. */
+export const HEADLESS_REJECTION = /IP_RANGE_BLOCKED|Captcha (?:vorhanden|erkannt)/;
 
 const RULES: Rule[] = [
   {
-    // The bot rejects any price (even 0) on a "zu verschenken" ad. Older UI versions wrote
-    // price: 0; saving the ad again in the UI removes the key.
-    test: /price must not be specified when price_type is GIVE_AWAY/,
-    hint: (_m, _ctx, output) => {
-      const file = lastLoadedAd(output);
-      return (
-        `Die Anzeige${file ? ` „${file}"` : ''} hat den Preistyp „Zu verschenken" und trotzdem einen Preis. ` +
-        'Der Bot erlaubt dann keinen Preis, auch nicht 0. Die Anzeige in der UI öffnen und speichern ' +
-        '(entfernt den Preis) oder die Zeile „price:" in der YAML-Datei löschen.'
-      );
-    },
-  },
-  {
-    // Auth0 rejected the login after the password was submitted. The page says "IP-Bereich
-    // vorübergehend gesperrt", but the IP is rarely the cause: the same IP logs in fine from a
-    // visible browser — headless browsers are what gets rejected.
     test: /IP_RANGE_BLOCKED/,
-    unless: ctx => ctx.browserMode === 'visible',
-    hint: () =>
-      'Der Login wurde von Kleinanzeigen abgelehnt („IP-Bereich vorübergehend gesperrt"). ' +
-      'Meist liegt das nicht an der IP, sondern daran, dass ein Headless-Browser erkannt wird. ' +
-      'Einstellungen → Browser-Modus „Immer sichtbar" wählen und den Job erneut starten.',
+    hint: (_m, ctx) => ctx.browserMode === 'visible' || ctx.visibleRun
+      ? 'Kleinanzeigen hat den Login abgelehnt („IP-Bereich vorübergehend gesperrt“), obwohl ein sichtbarer Browser lief. '
+        + 'Dann ist die IP wirklich kurz gesperrt (VPN, Rechenzentrum, viele Versuche): einige Stunden warten, ohne weitere Logins.'
+      : 'Kleinanzeigen hat den Login abgelehnt („IP-Bereich vorübergehend gesperrt“). Meist wird dabei der unsichtbare Browser '
+        + 'erkannt, nicht die IP: unter Einstellungen → Browser den Modus „Immer sichtbar (VNC)“ wählen und den Job wiederholen.',
   },
   {
-    test: /IP_RANGE_BLOCKED/,
-    unless: ctx => ctx.browserMode !== 'visible',
-    hint: () =>
-      'Der Login wurde von Kleinanzeigen abgelehnt („IP-Bereich vorübergehend gesperrt"), obwohl ein sichtbarer ' +
-      'Browser läuft. Dann ist die IP tatsächlich vorübergehend gesperrt (VPN/Rechenzentrum, zu viele Versuche): ' +
-      'einige Stunden warten und keine weiteren Login-Versuche starten.',
+    test: /Captcha (?:vorhanden|erkannt)/,
+    hint: () => 'Kleinanzeigen hat eine Sicherheitsabfrage (Captcha) gezeigt. Über „Chrome öffnen“ lösen und den Job wiederholen.',
   },
   {
-    test: /Page did not finish loading within ([\d.]+) seconds/,
-    hint: m =>
-      `Eine Seite wurde nicht innerhalb von ${m[1]} Sekunden fertig geladen. Auf langsamen Servern hilft ein größerer ` +
-      'Zeitfaktor: BOT_TIMEOUT_MULTIPLIER (z. B. 3) in der docker-compose.yml setzen und den Container neu starten, ' +
-      'oder timeouts.multiplier in der config.yaml erhöhen.',
+    test: /Geräteverifizierung/,
+    hint: () => 'Kleinanzeigen verlangt eine Bestätigung dieses Geräts, meist per E-Mail. Die Bestätigung öffnen bzw. über '
+      + '„Chrome öffnen“ abschließen, dann den Job wiederholen.',
+  },
+  {
+    test: /Page did not finish loading within ([\d.]+) seconds|Zeitüberschreitung beim Navigieren zur SSO-Anmeldeseite|Seitenaktion hat auf Seite \S+ eine Zeitüberschreitung/,
+    hint: (m) => `${m[1] ? `Eine Seite wurde nicht innerhalb von ${Number(m[1])} Sekunden fertig geladen.` : 'Kleinanzeigen hat zu langsam geantwortet.'} ${SLOWER_HOST}`,
   },
   {
     test: /Anzeigebereich des Browsers ist nur (\d+) Pixel breit/,
-    hint: (m, ctx) =>
-      `Das Browserfenster ist nur ${m[1]} Pixel breit; Kleinanzeigen liefert unter 768 Pixeln das Mobil-Layout, ` +
-      'in dem Menüs nicht klickbar sind. ' +
-      (ctx.attached
-        ? 'Im Docker-Betrieb VNC_GEOMETRY (Standard 1280x900) prüfen und das Ansichtsfenster während eines Laufs ' +
-          'nicht verkleinern.'
-        : '--window-size=1440,900 in browser.arguments setzen.'),
+    hint: (m) => `Das Browserfenster war nur ${m[1]} Pixel breit; unter 768 Pixeln liefert Kleinanzeigen die Mobil-Ansicht, `
+      + 'in der der Bot nicht klicken kann. Das Chrome-Fenster während eines Laufs nicht verkleinern.',
   },
   {
-    test: /Xvnc[^\n]*(ENOENT|konnte nicht gestartet)/i,
-    hint: () =>
-      'Xvnc ist auf diesem System nicht installiert. Der VNC-Browser gibt es nur im Docker-Image und im ' +
-      'Linux-Installer. Auf macOS/Windows den Browser-Modus „Immer sichtbar" nutzen: der Bot öffnet dann ein ' +
-      'normales Chrome-Fenster.',
+    test: /Failed to connect to browser|ConnectionRefusedError|Fehler beim (?:Starten des|Verbinden mit dem) Browser|profile is already in use|Already running/,
+    hint: (_m, ctx) => [
+      'Der Browser ließ sich nicht starten.',
+      ctx.retried ? 'Die App hat den Job bereits automatisch wiederholt.' : '',
+      'Meist hält ein anderer Chrome das Browser-Profil, etwa das Fenster „Chrome öffnen“ oder das Nachrichten-Postfach: '
+        + 'dieses schließen und den Job wiederholen. Der Hinweis des Bots auf Root-Rechte trifft hier praktisch nie zu.',
+    ].filter(Boolean).join(' '),
   },
   {
-    test: /Failed to connect to browser|Fehler beim Starten des Browsers/,
-    hint: () =>
-      'Der Browser ließ sich nicht starten. Häufigste Ursache: Ein anderer Chrome-Prozess hält das ' +
-      'Browser-Profil (.temp/browser-profile) gesperrt, etwa ein hängengebliebener Lauf. Laufende Jobs und ' +
-      'geöffnete Browserfenster beenden und erneut starten.',
+    test: /Kein kompatibler Browser gefunden|Browser-Binärdatei (?:nicht gefunden|ist nicht ausführbar)/,
+    hint: () => 'Chromium wurde nicht gefunden. Linux-Installation: „sudo bash install.sh --update“ ausführen; Docker: das Image neu ziehen.',
+  },
+  {
+    test: /Benutzerdatenverzeichnis-Berechtigungsproblem/,
+    hint: () => 'Der Bot darf das Browser-Profil (.temp/browser-profile) nicht beschreiben. Der Ordner muss dem Benutzer der App gehören (Docker: UID 1000).',
+  },
+  {
+    test: /Xvnc[^\n]*(?:ENOENT|konnte nicht gestartet)/i,
+    hint: () => 'Das sichtbare Chrome-Fenster (VNC) gibt es nur im Docker-Image und mit dem Linux-Installer. Auf diesem Rechner den Browser-Modus „Auto“ nutzen.',
+  },
+  {
+    test: /verlangt unter ['[]([^'\]]+)['\]] eine weitere Auswahl/,
+    adLevel: true,
+    hint: (m) => `Kleinanzeigen verlangt unter „${m[1]}“ eine genauere Kategorie. Die Anzeige bearbeiten und die Kategorie bis zur letzten Ebene wählen.`,
+  },
+  {
+    test: /wird von Kleinanzeigen nicht mehr angeboten|wird unter (?:der Kategorie )?['[][^'\]]+['\]] nicht mehr angeboten/,
+    adLevel: true,
+    hint: () => 'Die gewählte Kategorie oder ein Kategorie-Wert wird bei Kleinanzeigen nicht mehr angeboten. Die Anzeige bearbeiten '
+      + 'und eine aktuelle Kategorie wählen; die angebotenen Werte stehen im Log.',
+  },
+  {
+    test: /Stadt-Combobox-Option|Stadtauswahl ist nicht auf den Ort konvergiert|Aus der PLZ abgeleitete Stadt/,
+    adLevel: true,
+    hint: () => 'PLZ und Ort passen für Kleinanzeigen nicht zusammen. In der Anzeige unter „Ort“ die PLZ prüfen und den Ort so schreiben wie bei Kleinanzeigen.',
+  },
+  {
+    test: /Nicht alle Bilder wurden innerhalb der Zeitüberschreitung hochgeladen\. Erwartet: (\d+), gefunden: (\d+)/,
+    adLevel: true,
+    hint: (m) => `Nur ${m[2]} von ${m[1]} Bildern wurden rechtzeitig hochgeladen. Weniger oder kleinere Bilder verwenden. ${SLOWER_HOST}`,
+  },
+  {
+    test: /Validierung des Anzeigenformulars fehlgeschlagen|Formular für ['[][^'\]]+['\]] abgelehnt/,
+    adLevel: true,
+    hint: () => 'Kleinanzeigen hat die Anzeige abgelehnt; der Grund steht im Log direkt hinter der Meldung. Die Anzeige entsprechend bearbeiten, dann erneut veröffentlichen.',
+  },
+  {
+    test: /Paketauswahl benötigt ein interaktives Terminal/,
+    hint: () => 'Diese Kategorie verlangt eine Paketauswahl. Unter Einstellungen → Veröffentlichung die Paketauswahl '
+      + '„Kostenloses Basis-Paket automatisch“ wählen oder sichtbar veröffentlichen und das Paket selbst wählen.',
+  },
+  {
+    test: /Bestellformular gefunden/,
+    hint: () => ORDER_FORM_HINT,
+  },
+  {
+    test: /möglicherweise bereits vor dem Fehler veröffentlicht|Anzeige ist möglicherweise online|Änderungen könnten online sein/,
+    hint: () => 'Die Anzeige ist eventuell trotzdem online. Erst bei Kleinanzeigen unter „Meine Anzeigen“ nachsehen und nicht sofort erneut '
+      + 'veröffentlichen, sonst entsteht ein Duplikat. Danach gleicht Live Backup → „Neue Anzeigen“ den Stand ab.',
+  },
+  {
+    test: /sell_directly erfordert|Direktkauf \(sell_directly\) erfordert|Individual shipping \(shipping_costs\) is no longer supported|Versandoptionen für eine Paketgröße/,
+    adLevel: true,
+    hint: () => 'Die Versand-Angaben der Anzeige passen nicht: Direktkauf braucht feste Versandoptionen statt nur Versandkosten, und alle '
+      + 'Optionen müssen zur selben Paketgröße gehören. Die Anzeige unter „Anzeigendetails“ anpassen.',
+  },
+  {
+    test: /Keine Zustand-Auswahl passt/,
+    adLevel: true,
+    hint: () => 'Der Zustand passt nicht zur Kategorie. Die Anzeige unter „Anzeigendetails“ öffnen und den Zustand neu wählen.',
+  },
+  {
+    test: /Sicherungsverzeichnis \S+ existiert bereits/,
+    hint: () => 'Ein abgebrochener Download hat einen Sicherungsordner hinterlassen. Den im Log genannten Ordner prüfen und entfernen, dann erneut herunterladen.',
+  },
+  {
+    test: /Es gibt keine Anzeige unter der angegebenen ID/,
+    hint: () => 'Unter dieser ID gibt es bei Kleinanzeigen keine Anzeige mehr, wahrscheinlich wurde sie gelöscht oder ist abgelaufen.',
   },
 ];
 
-/** Hints for the given bot output; empty when nothing recognisable is in it. */
-export function diagnoseJobOutput(output: string, ctx: DiagnosticContext): string[] {
-  const hints: string[] = [];
-  for (const rule of RULES) {
-    if (rule.unless?.(ctx)) continue;
-    const match = rule.test.exec(output);
-    if (!match) continue;
-    const hint = rule.hint(match, ctx, output);
-    if (!hints.includes(hint)) hints.push(hint);
-  }
-  return hints;
+/** Hints that follow from the exit code alone (shared with the bot update, which has no bot output). */
+export function exitCodeHints(exitCode: number): string[] {
+  return exitCode === UNSUPPORTED_CPU_EXIT ? [UNSUPPORTED_CPU_HINT] : [];
 }
 
-/** Block appended to the job log so the hints show up where the user is already looking. */
-export function formatHints(hints: string[]): string {
-  if (hints.length === 0) return '';
-  return ['', '--- Hinweise der Bot-UI ---', ...hints.map(h => `• ${h}`), ''].join('\n');
+/** Hints for the job output, one per matching rule, in rule order. */
+export function diagnoseJobOutput(output: string, ctx: DiagnosticContext): string[] {
+  const hints = exitCodeHints(ctx.exitCode);
+  for (const rule of RULES) {
+    if (rule.adLevel && ctx.hasAdIssues) continue;
+    const match = rule.test.exec(output);
+    const hint = match && rule.hint(match, ctx);
+    if (hint) hints.push(hint);
+  }
+  return hints;
 }

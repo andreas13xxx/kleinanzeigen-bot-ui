@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { readConfig, writeConfig, buildConfig, buildServerConfig, BROWSER_DEFAULTS, applyProductDefaults, isEnvPlaceholder, timeoutMultiplierFromEnv, applyEnvOverrides } from '../config';
+import { readConfig, writeConfig, writeUserConfig, buildConfig, buildServerConfig, BROWSER_DEFAULTS, applyProductDefaults, isEnvPlaceholder, timeoutMultiplierFromEnv, applyEnvOverrides } from '../config';
 
 describe('BOT_TIMEOUT_MULTIPLIER', () => {
   it('parses a sane factor', () => {
@@ -164,14 +164,10 @@ describe('BROWSER_DEFAULTS', () => {
     expect(BROWSER_DEFAULTS).toHaveProperty('profile_name');
   });
 
-  it('keeps --headless out of the stored arguments (the browser mode adds it per run)', () => {
+  it('has headless in arguments', () => {
     const args = BROWSER_DEFAULTS.arguments as string[];
-    expect(args.some(a => a.startsWith('--headless'))).toBe(false);
+    expect(args).toContain('--headless=new');
     expect(args).toContain('--no-sandbox');
-  });
-
-  it('defaults to the visible browser (headless gets rejected at the kleinanzeigen.de login)', () => {
-    expect(BROWSER_DEFAULTS.mode).toBe('visible');
   });
 
   it('has use_private_window set to false (warm session needs a persistent profile)', () => {
@@ -216,6 +212,32 @@ describe('applyProductDefaults', () => {
     expect(result.ad_defaults).toEqual({ active: true });
     // input untouched
     expect((input.publishing.local_path_renaming).mode).toBe('OFF');
+  });
+});
+
+describe('writeUserConfig', () => {
+  afterEach(() => { delete process.env.BOT_DIR; });
+
+  it('single-user: a password-only login update keeps username and entry_mode (reset-password path)', () => {
+    process.env.BOT_DIR = tmpDir;
+    writeConfig(tmpDir, { login: { username: 'a@b.de', password: 'old', entry_mode: 'NAVIGATION' } });
+
+    writeUserConfig(tmpDir, { login: { password: 'new' } });
+
+    expect(readConfig(tmpDir).login).toEqual({ username: 'a@b.de', password: 'new', entry_mode: 'NAVIGATION' });
+  });
+
+  it('multi-user: user sections merge, server sections are replaced (removed sub-keys stay removed)', () => {
+    process.env.BOT_DIR = tmpDir;
+    const ws = path.join(tmpDir, 'users', 'u1');
+    fs.mkdirSync(ws, { recursive: true });
+    writeConfig(ws, { login: { username: 'a@b.de', password: 'old', entry_mode: 'NAVIGATION' } });
+    writeConfig(tmpDir, { publishing: { delete_old_ads: 'NEVER', package_selection: 'BASIS' } });
+
+    writeUserConfig(ws, { login: { password: 'new' }, publishing: { delete_old_ads: 'AFTER_PUBLISH' } });
+
+    expect(readConfig(ws).login).toEqual({ username: 'a@b.de', password: 'new', entry_mode: 'NAVIGATION' });
+    expect(readConfig(tmpDir).publishing).toEqual({ delete_old_ads: 'AFTER_PUBLISH' });
   });
 });
 

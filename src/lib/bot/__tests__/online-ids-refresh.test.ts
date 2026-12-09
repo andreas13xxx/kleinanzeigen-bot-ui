@@ -37,7 +37,8 @@ function createJob(jobId: string, workspace: string, exitCode: number): void {
     started_at: new Date().toISOString(),
     finished_at: new Date().toISOString(),
     exit_code: exitCode,
-    output: '',
+    // A partly failed batch reports its failures in the summary line.
+    output: exitCode === 0 ? '' : '[INFO] FERTIG: 2 Anzeigen veröffentlicht (1 fehlgeschlagen)\n',
     user_id: '',
     workspace,
   };
