@@ -92,6 +92,11 @@
 
 .formInputWithSuffix {
   padding-right: var(--space-10);
+
+  /* Edge draws its own eye in password fields; ours replaces it */
+  &::-ms-reveal {
+    display: none;
+  }
 }
 
 .inputSuffix {

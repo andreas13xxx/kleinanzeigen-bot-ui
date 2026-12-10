@@ -67,7 +67,6 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
               className={styles.revealButton}
               onClick={() => setReveal((v) => !v)}
               aria-label={reveal ? 'Passwort verbergen' : 'Passwort anzeigen'}
-              aria-pressed={reveal}
               disabled={rest.disabled}
             >
               <UiIcon name={reveal ? 'eyeOff' : 'eye'} size={18} />
