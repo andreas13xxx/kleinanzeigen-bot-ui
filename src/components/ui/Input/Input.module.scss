@@ -104,6 +104,38 @@
   pointer-events: none;
 }
 
+.revealButton {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-lg-plus);
+  color: var(--text-muted);
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--text-primary);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent, currentColor);
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: var(--opacity-medium);
+  }
+}
+
 .formError {
   font-size: var(--font-size-xs);
   color: var(--text-danger);

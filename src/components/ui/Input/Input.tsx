@@ -1,5 +1,6 @@
-import { forwardRef, useId, type InputHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { FieldLabelRow, type FieldCount } from '../FieldCounter/FieldCounter';
+import { UiIcon } from '../UiIcon/UiIcon';
 import styles from './Input.module.scss';
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -27,12 +28,15 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, error, invalid, hint, warning, required, softRequired, suffix, count, compact, flush, className, id: externalId, ...rest }, ref) => {
     const internalId = useId();
     const inputId = externalId ?? internalId;
+    // A password field gets an eye button that shows the text; every password field in the app uses this component.
+    const isPassword = rest.type === 'password';
+    const [reveal, setReveal] = useState(false);
 
     const labelClasses = [styles.formLabel, (required || softRequired) && styles.formLabelRequired]
       .filter(Boolean)
       .join(' ');
 
-    const inputClasses = [styles.formInput, compact && styles.formInputCompact, (error || invalid) && styles.formInputError, suffix && styles.formInputWithSuffix, className]
+    const inputClasses = [styles.formInput, compact && styles.formInputCompact, (error || invalid) && styles.formInputError, (suffix || isPassword) && styles.formInputWithSuffix, className]
       .filter(Boolean)
       .join(' ');
 
@@ -46,6 +50,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         required={required}
         aria-required={softRequired || undefined}
         {...rest}
+        type={isPassword && reveal ? 'text' : rest.type}
       />
     );
 
@@ -54,7 +59,21 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         {label && (
           <FieldLabelRow label={label} labelClassName={labelClasses} htmlFor={inputId} count={count} />
         )}
-        {suffix ? (
+        {isPassword ? (
+          <div className={styles.inputWrap}>
+            {field}
+            <button
+              type="button"
+              className={styles.revealButton}
+              onClick={() => setReveal((v) => !v)}
+              aria-label={reveal ? 'Passwort verbergen' : 'Passwort anzeigen'}
+              aria-pressed={reveal}
+              disabled={rest.disabled}
+            >
+              <UiIcon name={reveal ? 'eyeOff' : 'eye'} size={18} />
+            </button>
+          </div>
+        ) : suffix ? (
           <div className={styles.inputWrap}>
             {field}
             <span id={`${inputId}-unit`} className="srOnly">Einheit: {suffix}</span>
