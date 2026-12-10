@@ -7,6 +7,7 @@ import { useAdStats } from '@/hooks/useAdStats';
 import { useAuth } from '@/hooks/useAuth';
 import { useVncLogin } from '@/hooks/useVncLogin';
 import { Modal, Badge, Spinner, Button, LinkButton, TextLink, UiIcon, useToast } from '@/components/ui';
+import { copyText } from '@/lib/ads/share-link';
 import { KA_MY_ADS_URL } from '@/lib/ka/links';
 import { BotBanner } from './BotBanner';
 import { MfaBanner } from './MfaBanner';
@@ -61,6 +62,30 @@ export function JobOutputModal({ jobId, onClose }: JobOutputModalProps) {
     repeat();
   }, [jobId, job?.status, repeat, resumeJob]);
   const vnc = useVncLogin(handleVncSuccess);
+
+  // Copy the whole output. Keys: "c" or Ctrl/Cmd+C (the latter only when no text is selected, so normal copy still works).
+  const output = job?.output;
+  const copyOutput = useCallback(async () => {
+    if (!output) { toast('error', 'Keine Ausgabe zum Kopieren vorhanden'); return; }
+    const ok = await copyText(output.replace(/\n+$/, ''));
+    if (ok) toast('success', 'Job-Ausgabe kopiert');
+    else toast('error', window.isSecureContext === false
+      ? 'Kopieren geht nur über HTTPS oder localhost'
+      : 'Der Browser hat den Zugriff auf die Zwischenablage verweigert');
+  }, [output, toast]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'c' || e.altKey || e.shiftKey) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (mod && window.getSelection()?.toString()) return;
+      e.preventDefault();
+      void copyOutput();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [copyOutput]);
 
   // Signal to MfaOverlay that a job modal is open
   useEffect(() => {
@@ -262,6 +287,12 @@ export function JobOutputModal({ jobId, onClose }: JobOutputModalProps) {
           {vnc.modalOpen && (
             <VncLoginModal open={vnc.modalOpen} token={vnc.token} onClose={vnc.close} scaleToFit={vnc.jobRunning} />
           )}
+
+          <div>
+            <Button size="sm" variant="secondary" onClick={() => void copyOutput()} title="Ausgabe kopieren (Taste C)">
+              <UiIcon name="copy" size={14} /> Ausgabe kopieren
+            </Button>
+          </div>
 
           {/* Output: same terminal and colours as the logs page */}
           <LogTerminal

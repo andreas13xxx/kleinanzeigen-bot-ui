@@ -18,6 +18,19 @@ function copyWithTextarea(text: string): boolean {
   }
 }
 
+/** Copies text to the clipboard (async API, textarea fallback on plain HTTP). Returns whether it worked. */
+export async function copyText(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext !== false) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Denied: fall through to the textarea route.
+    }
+  }
+  return copyWithTextarea(text);
+}
+
 /**
  * Share sheet where the browser has one (phones), otherwise the link goes to the clipboard. A cancelled sheet is not an
  * error. Where nothing works the toast says why and shows the link, so it can still be copied by hand.
