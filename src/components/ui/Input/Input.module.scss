@@ -93,7 +93,7 @@
 .formInputWithSuffix {
   padding-right: var(--space-10);
 
-  /* Edge draws its own eye in password fields; ours replaces it */
+  /* Edge draws its own reveal eye in password fields; ours replaces it */
   &::-ms-reveal {
     display: none;
   }
@@ -109,6 +109,7 @@
   pointer-events: none;
 }
 
+/* Eye toggle inside a password field: muted, hover-highlighted, keeps the phone tap area via the mixin */
 .revealButton {
   position: absolute;
   top: 50%;
@@ -131,14 +132,16 @@
   }
 
   &:focus-visible {
-    outline: 2px solid var(--accent, currentColor);
-    outline-offset: 1px;
+    outline: none;
+    box-shadow: var(--shadow-accent);
   }
 
   &:disabled {
     cursor: not-allowed;
     opacity: var(--opacity-medium);
   }
+
+  @include phone-hit-area;
 }
 
 .formError {

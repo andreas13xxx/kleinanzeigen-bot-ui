@@ -6,6 +6,7 @@ import { Badge, Input, Select, Toggle, Segmented, SegmentButton, UiIcon, Section
 import { formatDayMonthYear } from '@/lib/format-date';
 import { InfoTip } from './InfoTip';
 import { getMinPriceJump, projectReposts, type RepostProjection } from '@/lib/ads/pricing';
+import { numberOrZero, optionalNumber } from '@/lib/ads/form-number';
 import type { AdListItem } from '@/types/ad';
 import type { AdCreateInput } from '@/validation/schemas';
 import styles from './AdForm.module.scss';
@@ -15,13 +16,6 @@ const STRATEGY_OPTIONS = [
   { value: 'PERCENTAGE', label: 'Prozentual' },
   { value: 'FIXED', label: 'Fester Betrag' },
 ];
-
-/** Empty number input → undefined (field omitted, bot default applies) instead of NaN. */
-function optionalNumber(v: unknown): number | undefined {
-  if (v === '' || v == null) return undefined;
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isNaN(n) ? undefined : n;
-}
 
 interface BotInfo {
   id?: string | number | null;
@@ -150,7 +144,7 @@ export function PriceReductionSection({ botInfo, onOpenReset }: { botInfo?: BotI
                 min="0"
                 step="1"
                 placeholder="0"
-                {...register('auto_price_reduction.delay_reposts', { setValueAs: optionalNumber })}
+                {...register('auto_price_reduction.delay_reposts', { setValueAs: numberOrZero })}
               />
             </div>
             <div className={rows.aprDays}>
@@ -160,7 +154,7 @@ export function PriceReductionSection({ botInfo, onOpenReset }: { botInfo?: BotI
                 min="0"
                 step="1"
                 placeholder="0"
-                {...register('auto_price_reduction.delay_days', { setValueAs: optionalNumber })}
+                {...register('auto_price_reduction.delay_days', { setValueAs: numberOrZero })}
               />
             </div>
           </div>

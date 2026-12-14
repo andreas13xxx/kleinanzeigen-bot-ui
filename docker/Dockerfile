@@ -1,7 +1,7 @@
 # Stage 1: Build
 # glibc builder (Debian, like the runner): `npm ci` installs the glibc @img/sharp-* binaries, so the
 # traced sharp matches the runner's libc (an alpine/musl builder would ship the musl variant).
-FROM node:22-bookworm AS builder
+FROM node:25-bookworm AS builder
 
 WORKDIR /app
 
@@ -20,7 +20,7 @@ ENV NEXT_TELEMETRY_DISABLED=1 BUILD_ID=${BUILD_ID}
 RUN npm run build
 
 # Stage 2: Runner (Debian Trixie for glibc ≥2.38 required by bot binary)
-FROM node:22-bookworm AS node-source
+FROM node:25-bookworm AS node-source
 FROM debian:trixie-slim AS runner
 
 # Copy Node.js from official image
@@ -83,27 +83,31 @@ RUN curl -fSL https://github.com/novnc/noVNC/archive/refs/tags/v1.6.0.tar.gz -o 
 # Resolved via the public GitHub API, which returns the asset URL and the SHA256 digest
 # GitHub computed for it (releases ship no .sha256 file); the build fails on a mismatch.
 ARG BOT_RELEASE=latest
-# SHA-256 of the linux bot assets as published by GitHub, passed in by CI. They serve three jobs:
-#  - they sit BEFORE the download so a new bot release invalidates the cached layer (the 'latest'
-#    URL never changes, so without this a cached build would keep shipping the old binary),
-#  - the download is verified against them (skipped when 'unknown', i.e. local builds),
-#  - they are exposed as image labels so bot-watch can tell whether the published image is stale.
+# Digests of the release's linux assets, passed by CI. The 'latest' URL never changes, so without
+# this a cached layer would keep shipping an old bot; a new release changes this value and busts
+# the cache. Local builds leave it 'unknown' (no effect on what gets downloaded).
+ARG BOT_RELEASE_DIGESTS=unknown
+# Per-arch digests of the bundled bot, exposed as image labels so an external
+# watcher can compare the published image against the latest upstream release
+# without running the container. 'unknown' for local builds or pipelines that
+# do not pass them.
 ARG BOT_SHA256_AMD64=unknown
 ARG BOT_SHA256_ARM64=unknown
-RUN set -eu; \
-    mkdir -p /opt/bot-default; \
-    curl -fSL "https://github.com/Second-Hand-Friends/kleinanzeigen-bot/releases/download/${BOT_RELEASE}/kleinanzeigen-bot-linux-${TARGETARCH}" \
-        -o /opt/bot-default/kleinanzeigen-bot; \
-    if [ "${TARGETARCH}" = "arm64" ]; then EXPECTED="${BOT_SHA256_ARM64}"; else EXPECTED="${BOT_SHA256_AMD64}"; fi; \
-    if [ "${EXPECTED}" != "unknown" ]; then \
-        echo "${EXPECTED#sha256:}  /opt/bot-default/kleinanzeigen-bot" | sha256sum -c -; \
-    fi; \
-    chmod +x /opt/bot-default/kleinanzeigen-bot; \
-    /opt/bot-default/kleinanzeigen-bot version | tee /opt/bot-default/VERSION
-
-LABEL org.opencontainers.image.source="https://github.com/andreas13xxx/kleinanzeigen-bot-ui" \
-      bot.sha256.amd64="${BOT_SHA256_AMD64}" \
-      bot.sha256.arm64="${BOT_SHA256_ARM64}"
+# Optional build secret "github_token" (CI passes GITHUB_TOKEN): anonymous API calls share a small
+# per-IP limit and fail with 403 on busy runners. Never stored in the image; without it nothing changes.
+RUN --mount=type=secret,id=github_token \
+    set -- && if [ -s /run/secrets/github_token ]; then set -- -H "Authorization: Bearer $(cat /run/secrets/github_token)"; fi \
+    && echo "Bot release digests: ${BOT_RELEASE_DIGESTS}" \
+    && mkdir -p /opt/bot-default \
+    && ASSET="kleinanzeigen-bot-linux-${TARGETARCH}" \
+    && curl -fsSL --retry 3 --retry-delay 5 "$@" -H 'Accept: application/vnd.github+json' -o /tmp/release.json \
+       "https://api.github.com/repos/Second-Hand-Friends/kleinanzeigen-bot/releases/tags/${BOT_RELEASE}" \
+    && URL_SHA=$(node -e 'const a=JSON.parse(require("fs").readFileSync(0,"utf8")).assets?.find((x)=>x.name===process.argv[1]);const m=/^sha256:([0-9a-f]{64})$/.exec(a?.digest??"");if(!m||!a.url.startsWith("https://api.github.com/repos/Second-Hand-Friends/kleinanzeigen-bot/releases/assets/"))process.exit(1);console.log(a.url,m[1])' "$ASSET" < /tmp/release.json) \
+    && curl -fSL --retry 3 --retry-delay 5 "$@" -H 'Accept: application/octet-stream' -o /opt/bot-default/kleinanzeigen-bot "${URL_SHA% *}" \
+    && echo "${URL_SHA#* }  /opt/bot-default/kleinanzeigen-bot" | sha256sum -c - \
+    && rm /tmp/release.json \
+    && chmod +x /opt/bot-default/kleinanzeigen-bot \
+    && /opt/bot-default/kleinanzeigen-bot version
 
 # Create non-root user with fixed UID/GID (Chromium refuses to run as root).
 # Deterministic IDs prevent permission issues when rebuilding the image
@@ -147,6 +151,12 @@ RUN chmod +x /entrypoint.sh
 
 # nginx config: same-origin proxy (port 3000 → app on 3001 + noVNC on /bot-browser/)
 COPY nginx.conf /etc/nginx/nginx.conf
+
+
+# Which upstream bot build this image bundles (see ARG BOT_SHA256_* above).
+LABEL org.opencontainers.image.source="https://github.com/andreas13xxx/kleinanzeigen-bot-ui" \
+      bot.sha256.amd64="${BOT_SHA256_AMD64}" \
+      bot.sha256.arm64="${BOT_SHA256_ARM64}"
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -f http://localhost:3000/api/system/ping || exit 1

@@ -427,6 +427,12 @@ describe('applyAdUpdates', () => {
     applyAdUpdates(ad, { shipping_costs: undefined });
     expect('shipping_costs' in ad).toBe(false);
   });
+
+  it('removes republication_interval when it is cleared (bot default applies)', () => {
+    const ad: Record<string, unknown> = { title: 'Old', republication_interval: 7 };
+    applyAdUpdates(ad, { republication_interval: null });
+    expect('republication_interval' in ad).toBe(false);
+  });
 });
 
 // Regression: the bot rejects ANY price (even 0) on a GIVE_AWAY ad —
