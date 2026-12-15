@@ -312,7 +312,11 @@ describe('killOrphanedChromium', () => {
       if (sig === 'SIGTERM') alive.clear();
       return true;
     }) as typeof process.kill);
-    const readSpy = hideProc();
+    // Force the "/proc unavailable" path: on a Linux runner /proc/<pid>/cmdline may be readable
+    // (the pids are fake but the filesystem is real), which would leak real /proc data into the test.
+    const readSpy = vi.spyOn(fs, 'readFileSync').mockImplementation((() => {
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    }) as typeof fs.readFileSync);
     pgrepReturns('222\n111\n');
 
     const done = killOrphanedChromium('/workspace');
@@ -355,7 +359,10 @@ describe('killOrphanedChromium', () => {
   it('kills the survivors (main and helpers) hard once the grace period is over', async () => {
     vi.useFakeTimers();
     const killSpy = vi.spyOn(process, 'kill').mockReturnValue(true); // nobody dies
-    const readSpy = hideProc();
+    // Same /proc guard as above: this tests the no-/proc fallback, which must hold on every platform.
+    const readSpy = vi.spyOn(fs, 'readFileSync').mockImplementation((() => {
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    }) as typeof fs.readFileSync);
     pgrepReturns('111\n222\n');
 
     const done = killOrphanedChromium('/workspace');

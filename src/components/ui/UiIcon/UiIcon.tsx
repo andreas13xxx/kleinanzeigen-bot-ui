@@ -157,7 +157,8 @@ export type UiIconName =
   | 'outlinePhoto'
   | 'outlineLocation'
   | 'outlineEuro'
-  | 'outlineChip';
+  | 'outlineChip'
+  | 'grip';
 
 // Element lists in a 24×24 box; rect/circle/line/polyline stay as such (as paths they would antialias differently).
 // The first ten are symmetric around (12, 12): a text glyph never centres in a round button (font metrics), these do.
@@ -320,6 +321,7 @@ const GLYPHS: Record<UiIconName, ReactElement> = {
   outlineLocation: <><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z" /></>,
   outlineEuro: <><path d="M14.121 15.536c-1.171 1.952-3.07 1.952-4.242 0-1.172-1.953-1.172-5.119 0-7.072 1.171-1.952 3.07-1.952 4.242 0M8 10.5h4m-4 3h4m9-1.5a9 9 0 11-18 0 9 9 0 0118 0z" /></>,
   outlineChip: <><path d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" /></>,
+  grip: <path d="M9 6V6.01M9 12V12.01M9 18V18.01M15 6V6.01M15 12V12.01M15 18V18.01" />,
 };
 
 export const UI_ICON_NAMES = Object.keys(GLYPHS) as UiIconName[];
