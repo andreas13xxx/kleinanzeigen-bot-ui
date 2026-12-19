@@ -6,8 +6,7 @@
       "include-component-in-tag": false,
       "versioning": "prerelease",
       "prerelease": true,
-      "prerelease-type": "fork",
-      "release-as": "3.2.0-fork1"
+      "prerelease-type": "fork"
     }
   }
 }
