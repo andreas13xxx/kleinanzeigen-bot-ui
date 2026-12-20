@@ -107,7 +107,7 @@ RUN --mount=type=secret,id=github_token \
     && echo "${URL_SHA#* }  /opt/bot-default/kleinanzeigen-bot" | sha256sum -c - \
     && rm /tmp/release.json \
     && chmod +x /opt/bot-default/kleinanzeigen-bot \
-    && /opt/bot-default/kleinanzeigen-bot version
+    && /opt/bot-default/kleinanzeigen-bot version | tee /opt/bot-default/VERSION
 
 # Create non-root user with fixed UID/GID (Chromium refuses to run as root).
 # Deterministic IDs prevent permission issues when rebuilding the image
