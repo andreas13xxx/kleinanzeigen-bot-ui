@@ -5,8 +5,9 @@ name: Bot watch · rebuild on new kleinanzeigen-bot
 # release pipeline (quality gate, scan, push). Rolling the new image out is a manual step.
 
 on:
-  schedule:
-    - cron: "17 5 * * *"
+  # Daily check disabled: the image build already fetches the current bot.
+  # schedule:
+  #   - cron: "17 5 * * *"
   workflow_dispatch:
 
 permissions:
