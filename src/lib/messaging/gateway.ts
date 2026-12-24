@@ -6,6 +6,7 @@ import WebSocket from 'ws';
 import yaml from 'js-yaml';
 import type { ConversationsResponse, ConversationDetail } from '@/types/message';
 import { startResponder, resumeResponderNow } from './responder';
+import { storeMessageCounts } from './message-counts';
 import { ensureProfileFreeForLaunch, waitForProfileFree, detectBrowserBin, killOrphanedChromium, cleanBrowserProfile } from '@/lib/bot/browser-cleanup';
 import {
   createCdpClient,
@@ -351,7 +352,7 @@ export async function ensureSession(
         ? new MessagingPausedError('daily_limit', 'Tageslimit für automatische Anmeldungen erreicht — bitte selbst anmelden')
         : new MessagingPausedError('needs_login', 'Anmeldung erforderlich — automatische Anmeldung ist ausgeschaltet');
     }
-    updateProtectionState(workspace, (s) => ({ ...s, loginGuard: recordAutoLoginAttempt(s.loginGuard, now) }));
+    await updateProtectionState(workspace, (s) => ({ ...s, loginGuard: recordAutoLoginAttempt(s.loginGuard, now) }));
   }
 
   // Clean up old session — SIGKILL for immediate death, same reason as stopForBot
@@ -474,7 +475,7 @@ export async function ensureSession(
     session.userId = freshUserId;
     session.status = 'ready';
     saveCookiesToDisk(workspace, freshCookies, freshUserId, freshCookieJar);
-    updateProtectionState(workspace, (s) => ({ ...s, loginGuard: { ...s.loginGuard, failures: 0, lastFailureAt: 0 } }));
+    await updateProtectionState(workspace, (s) => ({ ...s, loginGuard: { ...s.loginGuard, failures: 0, lastFailureAt: 0 } }));
     // A user-initiated login ends a paused auto-responder right away instead of at its next 2-min re-check.
     if (!opts.automatic) resumeResponderNow(workspace);
     return session;
@@ -486,7 +487,7 @@ export async function ensureSession(
     session.error = (err as Error).message;
     console.error('[messaging] Session start failed:', (err as Error).message);
     if (opts.automatic) {
-      updateProtectionState(workspace, (s) => ({ ...s, loginGuard: recordAutoLoginFailure(s.loginGuard, Date.now()) }));
+      await updateProtectionState(workspace, (s) => ({ ...s, loginGuard: recordAutoLoginFailure(s.loginGuard, Date.now()) }));
       throw loginFailedError(workspace, session.error);
     }
     throw err;
@@ -788,7 +789,7 @@ export async function submitMessagingMfa(
     session.userId = freshUserId;
     session.status = 'ready';
     saveCookiesToDisk(workspace, freshCookies, freshUserId, freshCookieJar);
-    updateProtectionState(workspace, (s) => ({ ...s, loginGuard: { ...s.loginGuard, failures: 0, lastFailureAt: 0 } }));
+    await updateProtectionState(workspace, (s) => ({ ...s, loginGuard: { ...s.loginGuard, failures: 0, lastFailureAt: 0 } }));
     resumeResponderNow(workspace);
     return { success: true };
   } catch (err) {
@@ -1302,7 +1303,10 @@ export async function listConversations(workspace: string, page = 0, size = 25):
     `${GATEWAY_BASE}/users/${session.userId}/conversations?page=${page}&size=${size}`,
     workspace,
   );
-  return response.json();
+  const answer: ConversationsResponse = await response.json();
+  // The first page's header carries the totals; a page of the list adds nothing
+  if (page === 0) await storeMessageCounts(workspace, session.userId, answer);
+  return answer;
 }
 
 export async function getConversation(workspace: string, conversationId: string): Promise<ConversationDetail> {
