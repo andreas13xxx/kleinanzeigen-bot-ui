@@ -129,6 +129,17 @@ describe('gateway requests and the bot protection', () => {
     await expect(listConversations(workspace)).rejects.toMatchObject({ message: 'Gateway API Fehler: 400 Bad Request', reason: undefined });
   });
 
+  it.each([
+    ['errors[] of objects', { errors: [{ message: 'Ungültige Eingabe' }] }],
+    ['violations[]', { violations: [{ defaultMessage: 'Ungültige Eingabe' }] }],
+    ['title', { title: 'Ungültige Eingabe', status: 422 }],
+    ['fieldErrors', { fieldErrors: { message: 'Ungültige Eingabe' } }],
+    ['a message in a sub-object', { error: { code: 'X', message: 'Ungültige Eingabe' } }],
+  ])('reads the reason from %s', async (_name, body) => {
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 422 }));
+    await expect(listConversations(workspace)).rejects.toMatchObject({ reason: 'Ungültige Eingabe' });
+  });
+
   it('keeps the reason as its own field on the error', async () => {
     fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ message: 'Zu lang' }), { status: 400, statusText: 'Bad Request' }));
     await expect(listConversations(workspace)).rejects.toMatchObject({ reason: 'Zu lang' });
@@ -243,6 +254,39 @@ describe('gateway requests and the bot protection', () => {
     await expect(listConversations(workspace)).resolves.toEqual(PAGE);
     expect(browser.fetchInBrowser).toHaveBeenCalledWith(9555, expect.any(String), expect.any(Object), { navigate: false });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failed send', () => {
+  const warn = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+  it('logs exactly one line with status, conversation, reason and body, and nothing secret', async () => {
+    const spy = warn();
+    const body = JSON.stringify({ errors: [{ message: 'Ungültig' }], echo: 'Meine Mail ist anna@example.org', trace: 'Bearer abc.def', cookie: 'JSESSIONID=zzz' });
+    fetchSpy.mockResolvedValueOnce(new Response(body, { status: 422 }));
+    await expect(sendMessage(workspace, 'c1', 'Meine Mail ist anna@example.org')).rejects.toMatchObject({ reason: 'Ungültig' });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0][0]);
+    expect(line).toContain('status=422');
+    expect(line).toContain('conversation=c1');
+    expect(line).toContain('reason=Ungültig');
+    for (const secret of ['anna@example.org', 'Meine Mail', 'abc.def', 'zzz']) expect(line).not.toContain(secret);
+    spy.mockRestore();
+  });
+
+  it('cuts the logged body to about 500 characters', async () => {
+    const spy = warn();
+    fetchSpy.mockResolvedValueOnce(new Response('z'.repeat(2000), { status: 500 }));
+    await expect(sendMessage(workspace, 'c1', 'Hallo')).rejects.toBeTruthy();
+    expect(String(spy.mock.calls[0][0]).split(' body=')[1].length).toBeLessThanOrEqual(501);
+    spy.mockRestore();
+  });
+
+  it('says honestly that Kleinanzeigen declined a 422 without a stated cause', async () => {
+    const spy = warn();
+    fetchSpy.mockResolvedValueOnce(new Response('', { status: 422 }));
+    await expect(sendMessage(workspace, 'c1', 'Hallo')).rejects.toMatchObject({ statusCode: 502, reason: 'Kleinanzeigen hat die Nachricht abgelehnt (422).' });
+    spy.mockRestore();
   });
 });
 

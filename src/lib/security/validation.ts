@@ -170,6 +170,8 @@ export class ApiError extends Error {
     message: string,
     /** Short, user-readable cause apart from the technical `message` (sent to the client as `reason`). */
     public readonly reason?: string,
+    /** The upstream answer behind a gateway error (server-side only, never sent to the client). */
+    public readonly upstream?: { status: number; statusText: string; body: string },
   ) {
     super(message);
     this.name = 'ApiError';

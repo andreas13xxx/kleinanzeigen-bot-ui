@@ -151,7 +151,7 @@ export function ToastProvider({ children }: ToastProviderProps): ReactElement {
           {toasts.map((t) => {
             const toastClasses = [
               styles.toast,
-              t.visible && styles.toastVisible,
+              t.visible && 'animToastIn',
               t.exiting && styles.toastExiting,
               t.sticky && menuOpen && styles.hidden,
             ]
@@ -178,7 +178,7 @@ export function ToastProvider({ children }: ToastProviderProps): ReactElement {
                   aria-label="Dismiss"
                 />
                 {t.visible && !t.exiting && !t.sticky && (
-                  <div className={`${styles.progress} ${progressClassMap[t.type]}`} />
+                  <div className={`${styles.progress} ${progressClassMap[t.type]} animToastProgress`} />
                 )}
               </div>
             );
