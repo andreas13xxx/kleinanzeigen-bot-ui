@@ -928,8 +928,9 @@ async function checkGatewayResponse(workspace: string, response: Response, viaBr
     throw new GatewayRateLimitError(parseRetryAfterSeconds(response.headers.get('retry-after')));
   }
   if (!response.ok) {
-    const reason = await readErrorReason(response);
-    throw new ApiError(502, `Gateway API Fehler: ${response.status} ${response.statusText}${reason ? ` - ${reason}` : ''}`, reason || undefined);
+    const { reason, raw } = await readErrorBody(response);
+    throw new ApiError(502, `Gateway API Fehler: ${response.status} ${response.statusText}${reason ? ` - ${reason}` : ''}`, reason || undefined,
+      { status: response.status, statusText: response.statusText, body: raw });
   }
   return response;
 }
@@ -964,25 +965,38 @@ async function readBodyHead(response: Response): Promise<string> {
   return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, MAX_REASON_BODY_BYTES));
 }
 
-/** The reason Kleinanzeigen names in an error body (JSON detail/message/error, else short text; HTML is dropped); never throws. */
-async function readErrorReason(response: Response): Promise<string> {
+/** A readable cause inside a parsed error body: a string, or the first usable one of a list/object (errors[], violations[], fieldErrors{}, nested error). */
+function pickReason(v: unknown, depth = 0): string {
+  if (typeof v === 'string') return v.trim();
+  if (!v || typeof v !== 'object' || depth > 3) return '';
+  if (Array.isArray(v)) {
+    for (const item of v) { const r = pickReason(item, depth + 1); if (r) return r; }
+    return '';
+  }
+  const o = v as Record<string, unknown>;
+  for (const key of ['detail', 'message', 'defaultMessage', 'reason', 'error', 'title', 'errors', 'violations']) {
+    const r = pickReason(o[key], depth + 1);
+    if (r) return r;
+  }
+  const fields = o.fieldErrors;  // { field: 'message' }: the one place the keys are unknown, the values are the messages
+  if (fields && typeof fields === 'object' && !Array.isArray(fields)) return pickReason(Object.values(fields), depth + 1);
+  return '';
+}
+
+/** What an error answer says: the reason Kleinanzeigen names (JSON, else short text; HTML gives none) and the head of the raw body; never throws. */
+async function readErrorBody(response: Response): Promise<{ reason: string; raw: string }> {
   try {
-    if (/html/i.test(response.headers.get('content-type') ?? '')) return '';
-    const text = (await readBodyHead(response)).trim();
-    if (!text || text.startsWith('<')) return '';
-    let reason = text;
+    const raw = (await readBodyHead(response)).trim();
+    if (!raw || raw.startsWith('<') || /html/i.test(response.headers.get('content-type') ?? '')) return { reason: '', raw };
+    let reason = raw;
     try {
-      const json: unknown = JSON.parse(text);
-      if (json && typeof json === 'object') {
-        const o = json as Record<string, unknown>;
-        const field = [o.detail, o.message, o.error].find((v) => typeof v === 'string' && v.trim());
-        reason = typeof field === 'string' ? field.trim() : '';
-      }
+      const json: unknown = JSON.parse(raw);
+      if (json && typeof json === 'object') reason = pickReason(json);
     } catch { /* plain text body (or a body cut at the limit) */ }
     reason = reason.replace(/\s+/g, ' ');
-    return reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason;
+    return { reason: reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason, raw };
   } catch {
-    return '';
+    return { reason: '', raw: '' };
   }
 }
 
@@ -1373,17 +1387,49 @@ export async function getConversation(workspace: string, conversationId: string)
   return response.json();
 }
 
+const MAX_LOGGED_BODY = 500;
+
+/** The head of an upstream error body for the log: the sent text, e-mail addresses and token-like strings are blanked out. */
+function scrubForLog(raw: string, sentText: string): string {
+  let out = raw.replace(/\s+/g, ' ');
+  if (sentText.length >= 3) out = out.split(sentText).join('[message]');
+  out = out
+    .replace(/[^\s"'<>@]+@[^\s"'<>@]+\.[^\s"'<>@]+/g, '[email]')
+    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, '[token]')
+    .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [token]')
+    .replace(/\b(cookie|token|authorization|password|secret)(["']?\s*[:=]\s*["']?)[^\s"',;]+/gi, '$1$2[hidden]');
+  return out.length > MAX_LOGGED_BODY ? `${out.slice(0, MAX_LOGGED_BODY)}…` : out;
+}
+
+/** One log line per failed send (route and auto-reply alike): status, conversation, reason and the scrubbed head of the body. */
+function logSendFailure(conversationId: string, text: string, err: ApiError): void {
+  const u = err.upstream;
+  if (!u) return;
+  console.warn(`[messaging] Send failed: status=${u.status} ${u.statusText} conversation=${conversationId} reason=${err.reason ?? '-'} body=${scrubForLog(u.body, text) || '-'}`);
+}
+
 export async function sendMessage(workspace: string, conversationId: string, text: string): Promise<unknown> {
   const session = await getSession(workspace);
-  const response = await gatewayFetch(
-    `${GATEWAY_BASE}/users/${session.userId}/conversations/${encodeURIComponent(conversationId)}?warnPhoneNumber=true&warnEmail=true&warnBankDetails=true`,
-    workspace,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text }),
-    },
-  );
+  let response: Response;
+  try {
+    response = await gatewayFetch(
+      `${GATEWAY_BASE}/users/${session.userId}/conversations/${encodeURIComponent(conversationId)}?warnPhoneNumber=true&warnEmail=true&warnBankDetails=true`,
+      workspace,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text }),
+      },
+    );
+  } catch (err) {
+    if (!(err instanceof ApiError) || !err.upstream) throw err;
+    logSendFailure(conversationId, text, err);
+    // A 422 without a stated cause: say only what is known, never a guessed reason.
+    if (err.upstream.status === 422 && !err.reason) {
+      throw new ApiError(err.statusCode, err.message, 'Kleinanzeigen hat die Nachricht abgelehnt (422).', err.upstream);
+    }
+    throw err;
+  }
   // 204 No Content = success, no body to parse
   if (response.status === 204) return { success: true };
   return response.json();

@@ -79,6 +79,23 @@
   animation-play-state: paused;
 }
 
+/* Local on purpose: a CSS module renames keyframes, so one kept in the global sheet is not found and the toast stays at opacity 0. */
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes progressDrain {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
 
 @media (max-width: 640px) {
   .container {

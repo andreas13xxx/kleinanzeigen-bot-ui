@@ -15,6 +15,10 @@ import {
 } from './protection';
 import { consecutiveAutoReplies } from './auto-sent';
 
+/** sendMessage already logged this failure (status, conversation, body); a second line would only repeat it. */
+const isLoggedSendFailure = (err: unknown): boolean => err instanceof ApiError && !!err.upstream;
+
+
 // Counters and send log of the responder live in the dataset `ai-stats`.
 const MAX_AI_SENT_LOG = 500;
 
@@ -347,7 +351,7 @@ async function pollAndRespond(workspace: string): Promise<void> {
         } catch (err) {
           // Send failed → un-mark so the next poll retries instead of silently dropping the buyer
           state.oooRepliedConversations.delete(conv.id);
-          console.warn(`[responder] OOO send failed: ${(err as Error).message}`);
+          if (!isLoggedSendFailure(err)) console.warn(`[responder] OOO send failed: ${(err as Error).message}`);
         }
         continue;
       }
@@ -448,7 +452,7 @@ async function pollAndRespond(workspace: string): Promise<void> {
           state.handledMessages.add(lastMsg.messageId);
           await trackAiSentMessage(workspace, state, conv.id, reply);
         } catch (err) {
-          console.warn(`[responder] Send failed: ${(err as Error).message}`);
+          if (!isLoggedSendFailure(err)) console.warn(`[responder] Send failed: ${(err as Error).message}`);
           addPendingReply(workspace, state, {
             conversationId: conv.id, conversation: fullConv,
             suggestedReply: reply, createdAt: Date.now(), status: 'error',
