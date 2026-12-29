@@ -172,6 +172,7 @@ export function ChatView({ conversationId, onBack }: ChatViewProps) {
   const { stop: stopLoginWindow } = useVncLogin();
   const blocked = readBlocked(error);
   const sendMessage = useSendMessage();
+  const { toast } = useToast();
   const [draft, setDraft] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -203,9 +204,14 @@ export function ChatView({ conversationId, onBack }: ChatViewProps) {
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
     sendMessage.mutate(
       { conversationId, message },
-      { onError: () => setDraft(message) },
+      {
+        onError: (err) => {
+          setDraft(message);
+          toast('error', (err as Error).message || 'Nachricht konnte nicht gesendet werden');
+        },
+      },
     );
-  }, [draft, conversationId, sendMessage]);
+  }, [draft, conversationId, sendMessage, toast]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {

@@ -921,13 +921,39 @@ function sessionExpired(workspace: string): never {
 }
 
 /** A rejected token ends the session (after renewSession could not help, see gatewayFetch). */
-function checkGatewayResponse(workspace: string, response: Response, viaBrowser: boolean): Response {
+async function checkGatewayResponse(workspace: string, response: Response, viaBrowser: boolean): Promise<Response> {
   if (isAuthRejection({ response, viaBrowser })) sessionExpired(workspace);
   if (response.status === 429) {
     throw new GatewayRateLimitError(parseRetryAfterSeconds(response.headers.get('retry-after')));
   }
-  if (!response.ok) throw new ApiError(502, `Gateway API Fehler: ${response.status} ${response.statusText}`);
+  if (!response.ok) {
+    const reason = await readErrorReason(response);
+    throw new ApiError(502, `Gateway API Fehler: ${response.status} ${response.statusText}${reason ? ` - ${reason}` : ''}`);
+  }
   return response;
+}
+
+const MAX_REASON_LENGTH = 300;
+
+/** The reason Kleinanzeigen names in an error body (JSON detail/message/error, else short text); never throws. */
+async function readErrorReason(response: Response): Promise<string> {
+  try {
+    const text = (await response.text()).trim();
+    if (!text) return '';
+    let reason = text;
+    try {
+      const json: unknown = JSON.parse(text);
+      if (json && typeof json === 'object') {
+        const o = json as Record<string, unknown>;
+        const field = [o.detail, o.message, o.error].find((v) => typeof v === 'string' && v.trim());
+        reason = typeof field === 'string' ? field.trim() : '';
+      }
+    } catch { /* plain text body */ }
+    reason = reason.replace(/\s+/g, ' ');
+    return reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason;
+  } catch {
+    return '';
+  }
 }
 
 function browserResponse(r: BrowserFetchResult): Response {
@@ -1137,11 +1163,11 @@ async function gatewayFetch(url: string, workspace: string, options?: RequestIni
   };
   const used = session.cookies;
   const first = await gatewayAttempt(url, workspace, session, request, true);
-  if (!isAuthRejection(first)) return checkGatewayResponse(workspace, first.response, first.viaBrowser);
+  if (!isAuthRejection(first)) return await checkGatewayResponse(workspace, first.response, first.viaBrowser);
   // Another request may have renewed the token meanwhile: then only repeat with the new one.
   if (session.cookies === used && !await renewSession(workspace, session, { force: true })) sessionExpired(workspace);
   const second = await gatewayAttempt(url, workspace, session, request, true);
-  return checkGatewayResponse(workspace, second.response, second.viaBrowser);
+  return await checkGatewayResponse(workspace, second.response, second.viaBrowser);
 }
 
 /** A request to Kleinanzeigen; `timeoutMs` bounds the whole call (a user waits for the answer). */

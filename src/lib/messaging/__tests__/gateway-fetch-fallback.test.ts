@@ -117,6 +117,13 @@ describe('gateway requests and the bot protection', () => {
     await expect(listConversations(workspace)).rejects.toMatchObject({ statusCode: 502, message: 'Gateway API Fehler: 500 Internal Server Error' });
   });
 
+  it('appends the reason from the upstream error body (JSON detail, long text cut)', async () => {
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'Nachricht zu lang' }), { status: 400, statusText: 'Bad Request' }));
+    await expect(listConversations(workspace)).rejects.toMatchObject({ statusCode: 502, message: 'Gateway API Fehler: 400 Bad Request - Nachricht zu lang' });
+    fetchSpy.mockResolvedValueOnce(new Response('x'.repeat(500), { status: 500, statusText: 'Oops' }));
+    await expect(listConversations(workspace)).rejects.toMatchObject({ message: `Gateway API Fehler: 500 Oops - ${'x'.repeat(300)}…` });
+  });
+
   it('renews the token on a 401 and repeats the request with it, keeping the session', async () => {
     const renewed = validCookies(7200);  // must outlive the rejected token
     state.browserJar = jarOf(renewed);
