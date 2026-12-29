@@ -179,12 +179,19 @@ function BackButton({ onBack }: { onBack: () => void }) {
   );
 }
 
+/** The cause the server names (the route's `reason`), without the technical prefix. */
+function sendErrorReason(err: unknown): string | undefined {
+  const reason = (err as { body?: { reason?: unknown } } | null)?.body?.reason;
+  return typeof reason === 'string' && reason.trim() ? reason : undefined;
+}
+
 export function ChatView({ conversationId, onBack }: ChatViewProps) {
   const queryClient = useQueryClient();
   const { data: conv, isLoading, error, refetch, isRefetching } = useConversation(conversationId);
   const { stop: stopLoginWindow } = useVncLogin();
   const blocked = readBlocked(error);
   const sendMessage = useSendMessage();
+  const { toast } = useToast();
   const [draft, setDraft] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -211,9 +218,14 @@ export function ChatView({ conversationId, onBack }: ChatViewProps) {
     resetTextarea();
     sendMessage.mutate(
       { conversationId, message },
-      { onError: () => setDraft(message) },
+      {
+        onError: (err) => {
+          setDraft(message);
+          toast('error', sendErrorReason(err) ?? 'Nachricht konnte nicht gesendet werden');
+        },
+      },
     );
-  }, [draft, conversationId, sendMessage, resetTextarea]);
+  }, [draft, conversationId, sendMessage, resetTextarea, toast]);
 
   const handleKeyDown = useEnterToSend(handleSend);
 

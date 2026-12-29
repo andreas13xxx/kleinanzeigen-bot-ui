@@ -922,13 +922,68 @@ function sessionExpired(workspace: string): never {
 }
 
 /** A rejected token ends the session (after renewSession could not help, see gatewayFetch). */
-function checkGatewayResponse(workspace: string, response: Response, viaBrowser: boolean): Response {
+async function checkGatewayResponse(workspace: string, response: Response, viaBrowser: boolean): Promise<Response> {
   if (isAuthRejection({ response, viaBrowser })) sessionExpired(workspace);
   if (response.status === 429) {
     throw new GatewayRateLimitError(parseRetryAfterSeconds(response.headers.get('retry-after')));
   }
-  if (!response.ok) throw new ApiError(502, `Gateway API Fehler: ${response.status} ${response.statusText}`);
+  if (!response.ok) {
+    const reason = await readErrorReason(response);
+    throw new ApiError(502, `Gateway API Fehler: ${response.status} ${response.statusText}${reason ? ` - ${reason}` : ''}`, reason || undefined);
+  }
   return response;
+}
+
+const MAX_REASON_LENGTH = 300;
+const MAX_REASON_BODY_BYTES = 4096;
+const REASON_READ_TIMEOUT_MS = 2000;
+
+/** At most MAX_REASON_BODY_BYTES of the body, within REASON_READ_TIMEOUT_MS: a stalled or huge body never holds the request. */
+async function readBodyHead(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const read = (async () => {
+    while (size < MAX_REASON_BODY_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, REASON_READ_TIMEOUT_MS); });
+  try {
+    await Promise.race([read, timeout]);
+  } finally {
+    clearTimeout(timer);
+    void reader.cancel().catch(() => {});
+    read.catch(() => {});
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, MAX_REASON_BODY_BYTES));
+}
+
+/** The reason Kleinanzeigen names in an error body (JSON detail/message/error, else short text; HTML is dropped); never throws. */
+async function readErrorReason(response: Response): Promise<string> {
+  try {
+    if (/html/i.test(response.headers.get('content-type') ?? '')) return '';
+    const text = (await readBodyHead(response)).trim();
+    if (!text || text.startsWith('<')) return '';
+    let reason = text;
+    try {
+      const json: unknown = JSON.parse(text);
+      if (json && typeof json === 'object') {
+        const o = json as Record<string, unknown>;
+        const field = [o.detail, o.message, o.error].find((v) => typeof v === 'string' && v.trim());
+        reason = typeof field === 'string' ? field.trim() : '';
+      }
+    } catch { /* plain text body (or a body cut at the limit) */ }
+    reason = reason.replace(/\s+/g, ' ');
+    return reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason;
+  } catch {
+    return '';
+  }
 }
 
 function browserResponse(r: BrowserFetchResult): Response {
@@ -1138,11 +1193,11 @@ export async function gatewayFetch(url: string, workspace: string, options?: Req
   };
   const used = session.cookies;
   const first = await gatewayAttempt(url, workspace, session, request, true);
-  if (!isAuthRejection(first)) return checkGatewayResponse(workspace, first.response, first.viaBrowser);
+  if (!isAuthRejection(first)) return await checkGatewayResponse(workspace, first.response, first.viaBrowser);
   // Another request may have renewed the token meanwhile: then only repeat with the new one.
   if (session.cookies === used && !await renewSession(workspace, session, { force: true })) sessionExpired(workspace);
   const second = await gatewayAttempt(url, workspace, session, request, true);
-  return checkGatewayResponse(workspace, second.response, second.viaBrowser);
+  return await checkGatewayResponse(workspace, second.response, second.viaBrowser);
 }
 
 /** A request to Kleinanzeigen; `timeoutMs` bounds the whole call (a user waits for the answer). */

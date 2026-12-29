@@ -17,7 +17,7 @@ export function handleApiError(error: unknown, fallbackDetail = 'Interner Server
       const blocked = { reason: error.reason, owner: error.owner, retryAt: error.retryAt };
       return NextResponse.json({ detail: error.message, blocked }, { status: error.statusCode });
     }
-    return NextResponse.json({ detail: error.message }, { status: error.statusCode });
+    return NextResponse.json(error.reason ? { detail: error.message, reason: error.reason } : { detail: error.message }, { status: error.statusCode });
   }
   // A revisioned setting was changed from another device since this client read it
   if (error instanceof StaleRevisionError) {
