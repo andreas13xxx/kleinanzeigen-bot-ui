@@ -8,6 +8,7 @@ import { toNFC } from '@/lib/images/normalize';
 import { resolveExistingPath } from '@/lib/fs/resolve-path';
 import { applyCategoryRules, getCategoryRules, isPricelessType } from '@/lib/ads/category-rules';
 import { attributesChanged, invalidNumbers, requiredMissing, type CheckedAd, type StoredAttributes } from '@/lib/ads/attribute-checks';
+import { completeAdCategory } from '@/lib/ads/category-completion';
 import type { Catalog } from '@/types/catalog';
 
 const AD_FILE_EXTENSIONS = new Set(['.yaml', '.yml', '.json']);
@@ -235,10 +236,12 @@ export function applyAdUpdates(
     delete updates.special_attributes;
   }
 
-  // shipping_costs is deprecated: a null update removes the key entirely instead of writing `shipping_costs: null` into the YAML.
-  if ('shipping_costs' in updates && updates.shipping_costs == null) {
-    delete ad.shipping_costs;
-    delete updates.shipping_costs;
+  // Deprecated shipping_costs and a cleared republication_interval (bot default applies) are removed instead of written as `null`.
+  for (const key of ['shipping_costs', 'republication_interval'] as const) {
+    if (key in updates && updates[key] == null) {
+      delete ad[key];
+      delete updates[key];
+    }
   }
 
   // Apply remaining top-level fields
@@ -246,6 +249,9 @@ export function applyAdUpdates(
 
   // Switching to GIVE_AWAY / NOT_APPLICABLE must not leave the old price behind (see writeAd).
   if (isPricelessType(ad.price_type)) delete ad.price;
+
+  // A parent category that still needs its picker value gets it appended (the installed bot rejects the short path).
+  if (touchesAttributes) completeAdCategory(ad, catalog);
 
   // What the category forbids never reaches the file, whatever the client sent (the form applies the same rules).
   if (RULE_BOUND_KEYS.some((k) => k in updates)) fitAdToCategory(ad, catalog);

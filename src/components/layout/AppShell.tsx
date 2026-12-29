@@ -5,12 +5,15 @@ import { usePathname } from 'next/navigation';
 import { Header } from './Header';
 import { JobPill } from '@/components/bot/JobPill';
 import { MobileTabBar } from './MobileTabBar';
-import { QuotaStatusBar } from './QuotaStatusBar';
+import { PublishStatusBar } from './PublishStatusBar';
 import { QuotaPublishHost } from '@/components/ads/QuotaPublishModal/QuotaPublishModal';
 import { FeePublishHost } from '@/components/ads/FeePublishModal/FeePublishModal';
 import { PwaHost } from '@/components/pwa/PwaHost';
+import { AccountSwitchPrompt } from './AccountSwitchPrompt';
 import { OfflineBanner } from '@/components/pwa/OfflineBanner';
 import { AboutModalProvider } from '@/contexts/AboutModalContext';
+import { useDataRevisions } from '@/hooks/useData';
+import { useReloadDataAfterJobs } from '@/hooks/useReloadDataAfterJobs';
 import styles from './AppShell.module.scss';
 
 interface AppShellProps {
@@ -21,6 +24,8 @@ export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const prevPath = useRef(pathname);
+  useDataRevisions();
+  useReloadDataAfterJobs();
 
   // Re-trigger entrance animation on navigation without remounting
   useEffect(() => {
@@ -42,13 +47,14 @@ export function AppShell({ children }: AppShellProps) {
         <div className={styles.mainWrapper}>
           <OfflineBanner />
           <Header />
-          <QuotaStatusBar />
+          <PublishStatusBar />
           <main ref={mainRef} className={`${styles.main} animPageEnter`}>{children}</main>
         </div>
         <MobileTabBar />
         <JobPill />
         <QuotaPublishHost />
         <FeePublishHost />
+        <AccountSwitchPrompt />
         <PwaHost />
       </div>
     </AboutModalProvider>

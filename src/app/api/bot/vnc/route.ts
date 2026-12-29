@@ -6,7 +6,8 @@ import { insertTextIntoBrowser } from '@/lib/browser/cdp';
 import { clearLoginLoop, getLoginLoop } from '@/lib/vnc/loop-state';
 import { isWorkspaceJobRunning, isWorkspaceLoginRequired, runningJobCdpPort } from '@/lib/bot/jobs';
 import { readMergedConfig } from '@/lib/yaml/config';
-import { resolveBrowserMode, runsOnVncDisplay } from '@/lib/bot/browser-mode';
+import { hasNativeDisplay, resolveBrowserMode, runsOnVncDisplay } from '@/lib/bot/browser-mode';
+import { isVncStackAvailable } from '@/lib/vnc/stack';
 
 const MAX_PASTE_LENGTH = 4096;
 
@@ -18,13 +19,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ detail: 'Anmeldung erforderlich' }, { status: 401 });
     }
 
-    // macOS/Windows ship no Xvnc stack — spawning it fails with ENOENT. The bot opens a real
-    // window there instead (browser mode "visible", or the forced-visible retry).
-    if (process.platform === 'darwin' || process.platform === 'win32') {
-      return NextResponse.json(
-        { detail: 'VNC ist auf diesem System nicht verfügbar. Browser-Modus "Immer sichtbar" wählen und den Job erneut starten — der Bot öffnet dann ein normales Chrome-Fenster.' },
-        { status: 409 },
-      );
+    // Without Xvnc the start can only fail: answer at once and name the way forward for this host.
+    if (!isVncStackAvailable()) {
+      const detail = hasNativeDisplay()
+        ? 'Auf diesem Rechner gibt es kein VNC-Anmeldefenster. Zum Anmelden einen Bot-Befehl starten: Im Browser-Modus „Immer sichtbar (VNC)“ öffnet der Bot dafür ein normales Chrome-Fenster.'
+        : 'VNC ist nicht installiert (Xvnc fehlt). Bitte install.sh --update ausführen oder das Docker-Image verwenden.';
+      return NextResponse.json({ detail }, { status: 409 });
     }
 
     const session = await startVncLogin(user.workspace);

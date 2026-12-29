@@ -1,0 +1,23 @@
+// The S body: legend above, chart below, the same gap the card head keeps to its content
+.sChart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tile-chart-gap);
+  height: 100%;
+}
+
+.range {
+  color: var(--text-muted);
+}
+
+.accent {
+  --tone: var(--accent);
+}
+
+.purple {
+  --tone: var(--purple);
+}
+
+.green {
+  --tone: var(--green);
+}

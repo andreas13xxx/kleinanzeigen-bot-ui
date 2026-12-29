@@ -1,0 +1,27 @@
+@use '../../../../styles/mixins' as *;
+
+// Count of a bar with its tooltip trigger
+.valueTip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+// Size l: the steps beside the per-category table; in a narrower cell the table moves below the steps.
+.wide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-360)), 1fr));
+  gap: var(--space-6);
+  align-items: start;
+}
+
+
+.categories {
+  min-width: 0;
+}
+
+.heading {
+  margin: 0 0 var(--space-2);
+  @include text-note(secondary);
+  font-weight: var(--font-semibold);
+}

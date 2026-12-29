@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
-import { Input, Button, Toggle, Badge, PageAction, PageContainer, PageHeader, PageLoader, PageSections, MetricGrid, MetricTile, IconTile, ShowMoreList, UiIcon, useToast } from '@/components/ui';
+import { Input, Button, Toggle, showConfirm, PageAction, PageContainer, PageHeader, PageLoader, PageSections, MetricGrid, MetricTile, IconTile, Notice, ShowMoreList, SHOW_MORE_INITIAL, UiIcon, useToast } from '@/components/ui';
 import type { Schedule, JobStatus } from '@/types/bot';
-import { jobStatusShortLabel } from '@/lib/bot/job-status';
+import { lastRunTitle } from '@/lib/bot/job-status';
 import { formatCron } from '@/lib/bot/cron-label';
 import { formatDayMonth, formatTimeDe } from '@/lib/format-date';
+import { queueLineOf } from '@/lib/bot/queue-label';
+import { isPublishCommand, maxAdsText, maxAdsPayload, readMaxAdsText } from '@/lib/bot/schedule-max-ads';
+import { usePublishQueue } from '@/hooks/usePublishQueue';
 import { ScheduleFields, ALL_COMMAND_OPTIONS } from './ScheduleFields';
+import { useBotSupport, DRAFTS_DOWNLOAD_FEATURE } from '@/components/bot/BotSupportWarning/BotSupportWarning';
 import styles from './AutomationPage.module.scss';
 
 // New schedules start as "Täglich 06:00".
@@ -24,45 +28,87 @@ function formatDate(iso: string | undefined): string {
   return `${formatDayMonth(d)} ${time}`;
 }
 
-function statusBadgeVariant(status: JobStatus | undefined): 'success' | 'danger' | 'warning' | 'muted' {
-  if (status === 'completed') return 'success';
-  if (status === 'completed_with_errors') return 'warning';
-  if (status === 'failed') return 'danger';
-  if (status === 'mfa_required') return 'warning';
-  if (status === 'login_required') return 'warning';
-  if (status === 'waiting_for_user') return 'warning';
-  return 'muted';
+/** Colour suffix of the last-run time text; mirrors the card icon tile tone. */
+function statusDetailTone(status: JobStatus | undefined): '' | 'Success' | 'Danger' | 'Warning' | 'Muted' {
+  if (status === 'completed') return 'Success';
+  if (status === 'failed') return 'Danger';
+  if (status === 'completed_with_errors') return 'Warning';
+  if (status === 'skipped') return 'Muted';
+  return '';
 }
 
-// Heroicons outline per command family.
 function commandIcon(command: string): ReactNode {
   const verb = command.split(' ')[0];
-  if (verb === 'publish') return <UiIcon name="sendPlane" size={20} strokeWidth={1.75} />;
-  if (verb === 'download') return <UiIcon name="downloadTray" size={20} strokeWidth={1.75} />;
-  if (verb === 'verify') return <UiIcon name="shieldCheck" size={20} strokeWidth={1.75} />;
-  if (verb === 'update' || verb === 'extend') return <UiIcon name="refreshHero" size={20} strokeWidth={1.75} />;
-  return <UiIcon name="gearHero" size={20} strokeWidth={1.75} />;
+  if (verb === 'publish') return <UiIcon name="sendPlane" size="lg" strokeWidth={1.75} />;
+  if (verb === 'download') return <UiIcon name="downloadTray" size="lg" strokeWidth={1.75} />;
+  if (verb === 'verify') return <UiIcon name="shieldCheck" size="lg" strokeWidth={1.75} />;
+  if (verb === 'update' || verb === 'extend') return <UiIcon name="refreshHero" size="lg" strokeWidth={1.75} />;
+  return <UiIcon name="gearHero" size="lg" strokeWidth={1.75} />;
+}
+
+/** Detail row (rhythm / next / last run). Rendered twice per card — inside the info
+ *  column for mobile, under the header for desktop; CSS picks the visible one. */
+function renderScheduleDetails(schedule: Schedule, queueLine: string | null) {
+  return (
+    <div className={styles.scheduleDetails}>
+      <div className={styles.detailItem} title="Zeitplan">
+        <UiIcon name="calendarDots" size="sm" strokeWidth={1.75} />
+        <span className={styles.detailValueMono}>{formatCron(schedule.cron)}</span>
+      </div>
+      {schedule.enabled && schedule.next_run && (
+        <div className={styles.detailItem} title="Nächste Ausführung">
+          <UiIcon name="clockHand" size="sm" strokeWidth={1.75} />
+          <span className={styles.detailValueMono}>Plan: {formatDate(schedule.next_run)}</span>
+        </div>
+      )}
+      {schedule.enabled && queueLine && (
+        <div className={styles.detailItem} title="Warteschlange">
+          <UiIcon name="clockHand" size="sm" strokeWidth={1.75} />
+          <span className={styles.detailValueMono}>{queueLine}</span>
+        </div>
+      )}
+      {schedule.last_run && (
+        <div className={styles.detailItem} title={lastRunTitle(schedule.last_status)}>
+          <UiIcon name="rotateCcw" size="sm" strokeWidth={1.75} />
+          <span className={`${styles.detailValueMono} ${styles['detailValue' + statusDetailTone(schedule.last_status)]}`}>
+            {formatDate(schedule.last_run)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function AutomationPage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const queueLabel = queueLineOf(usePublishQueue().data);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCron, setEditCron] = useState<string | null>('');
   const [editCommand, setEditCommand] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editMaxAds, setEditMaxAds] = useState('');
   const [triggering, setTriggering] = useState<string | null>(null);
+  const [duplicating, setDuplicating] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
 
   // New schedule form
   const [showNew, setShowNew] = useState(false);
-  const [newName, setNewName] = useState('');
   const isAdmin = user?.role === 'admin';
   const commandOptions = ALL_COMMAND_OPTIONS.filter((o) => isAdmin || !o.adminOnly);
   const [newCommand, setNewCommand] = useState(commandOptions[0]?.value ?? '');
+  const [newName, setNewName] = useState(commandOptions[0]?.label ?? '');
+  // Prefill the name with the chosen command's label (editable; empty = the API rejects).
+  // The name follows the chosen command's label until the user edits it.
+  const newCommandLabel = commandOptions.find((o) => o.value === newCommand)?.label ?? newCommand;
   const [newCron, setNewCron] = useState<string | null>(NEW_SCHEDULE_CRON);
+  const [newMaxAds, setNewMaxAds] = useState('');
   const [creatingNew, setCreatingNew] = useState(false);
+  // The installed binary must know the chosen command — otherwise the schedule would fail on every run.
+  const newCommandSupported = useBotSupport(newCommand, DRAFTS_DOWNLOAD_FEATURE);
+  const editCommandSupported = useBotSupport(editCommand, DRAFTS_DOWNLOAD_FEATURE);
 
   const fetchSchedules = useCallback(async () => {
     try {
@@ -102,7 +148,7 @@ export function AutomationPage() {
     if (!editCron) return;
     setSaving(id);
     try {
-      await api.put('/api/schedules', { id, cron: editCron, command: editCommand });
+      await api.put('/api/schedules', { id, name: editName, cron: editCron, command: editCommand, max_ads: maxAdsPayload(editCommand, editMaxAds) });
       setEditingId(null);
       await fetchSchedules();
       toast('success', 'Zeitplan gespeichert');
@@ -111,7 +157,36 @@ export function AutomationPage() {
     } finally {
       setSaving(null);
     }
-  }, [editCron, editCommand, fetchSchedules, toast]);
+  }, [editName, editCron, editCommand, editMaxAds, fetchSchedules, toast]);
+
+  const openEdit = useCallback((schedule: Schedule) => {
+    setEditingId(schedule.id);
+    setEditCron(schedule.cron);
+    setEditCommand(schedule.command);
+    setEditName(schedule.name);
+    setEditMaxAds(maxAdsText(schedule.max_ads));
+  }, []);
+
+  // The copy is always the caller's own schedule (also of a system one) and starts disabled, so it never fires before it is edited.
+  const handleDuplicate = useCallback(async (schedule: Schedule) => {
+    setDuplicating(schedule.id);
+    try {
+      const copy = await api.post<Schedule>('/api/schedules', {
+        name: `${schedule.name} (Kopie)`,
+        command: schedule.command,
+        cron: schedule.cron,
+        enabled: false,
+        ...(schedule.max_ads ? { max_ads: schedule.max_ads } : {}),
+      });
+      await fetchSchedules();
+      openEdit(copy);
+      toast('success', 'Zeitplan dupliziert');
+    } catch (err) {
+      toast('error', (err as Error).message || 'Fehler beim Duplizieren');
+    } finally {
+      setDuplicating(null);
+    }
+  }, [fetchSchedules, openEdit, toast]);
 
   const handleTrigger = useCallback(async (id: string) => {
     setTriggering(id);
@@ -131,6 +206,10 @@ export function AutomationPage() {
       toast('error', 'Name ist erforderlich');
       return;
     }
+    if (!readMaxAdsText(newMaxAds).valid) {
+      toast('error', 'Max. Anzeigen pro Lauf: bitte eine ganze Zahl von 1 bis 500 eingeben oder leer lassen');
+      return;
+    }
     setCreatingNew(true);
     try {
       await api.post('/api/schedules', {
@@ -138,9 +217,11 @@ export function AutomationPage() {
         command: newCommand,
         cron: newCron,
         enabled: false,
+        max_ads: maxAdsPayload(newCommand, newMaxAds),
       });
       setShowNew(false);
       setNewName('');
+      setNewMaxAds('');
       setNewCron(NEW_SCHEDULE_CRON);
       await fetchSchedules();
       toast('success', 'Zeitplan erstellt');
@@ -149,11 +230,13 @@ export function AutomationPage() {
     } finally {
       setCreatingNew(false);
     }
-  }, [newName, newCommand, newCron, fetchSchedules, toast]);
+  }, [newName, newCommand, newCron, newMaxAds, fetchSchedules, toast]);
 
-  const handleDelete = useCallback(async (id: string) => {
+  const handleDelete = useCallback(async (schedule: Schedule) => {
+    const message = `Zeitplan „${schedule.name}“ löschen?${schedule.forked_from ? ' Der Standard-Zeitplan erscheint danach wieder.' : ''}`;
+    if (!(await showConfirm('Zeitplan löschen?', message, 'Löschen', 'Abbrechen', undefined, 'dangerSolid'))) return;
     try {
-      await api.delete('/api/schedules', { id });
+      await api.delete('/api/schedules', { id: schedule.id });
       await fetchSchedules();
       toast('success', 'Zeitplan gelöscht');
     } catch (err) {
@@ -214,16 +297,22 @@ export function AutomationPage() {
             <ScheduleFields
               commandOptions={commandOptions}
               command={newCommand}
-              onCommandChange={setNewCommand}
+              onCommandChange={(cmd) => {
+                setNewCommand(cmd);
+                const label = commandOptions.find((o) => o.value === cmd)?.label ?? cmd;
+                setNewName((prev) => (prev === newCommandLabel || prev === '' ? label : prev));
+              }}
               initialCron={NEW_SCHEDULE_CRON}
               onCronChange={setNewCron}
+              maxAds={newMaxAds}
+              onMaxAdsChange={setNewMaxAds}
             />
             <div className={styles.formActions}>
               <Button
                 variant="primary"
                 onClick={handleCreateNew}
                 loading={creatingNew}
-                disabled={creatingNew || !newName.trim() || !newCron}
+                disabled={creatingNew || !newName.trim() || !newCron || !newCommandSupported || !readMaxAdsText(newMaxAds).valid}
               >
                 Zeitplan erstellen
               </Button>
@@ -232,21 +321,26 @@ export function AutomationPage() {
         </div>
       )}
 
-      {/* The schedule list and its note belong together: closer than two page sections */}
+{/* The schedule list and its note belong together: closer than two page sections */}
       <div className={styles.listBlock}>
       {schedules.length === 0 ? (
         <div className={styles.emptyHint}>
           Keine Zeitpläne konfiguriert. Erstelle einen neuen Zeitplan.
         </div>
       ) : (
-        <ShowMoreList items={schedules}>
+        <ShowMoreList items={schedules} initial={Math.max(SHOW_MORE_INITIAL, schedules.findIndex((s) => s.id === editingId) + 1)}>
         {(shown, listId) => (
         <div id={listId} className={styles.cardStack}>
         {shown.map((schedule) => {
-            const isSystem = !schedule.id.startsWith('custom-');
+            const isSystem = schedule.system === true;
             // Admins can edit everything; users can edit system schedules (saved as a personal copy) and their own
             const canEdit = isAdmin || isSystem || schedule.created_by === user?.id;
-            const tone = schedule.last_status === 'failed' ? 'danger' : schedule.enabled ? 'accent' : 'muted';
+            const queueLine = isPublishCommand(schedule.command) ? queueLabel : null;
+            const tone = schedule.last_status === 'failed' ? 'danger'
+              : schedule.last_status === 'completed' ? 'success'
+              : schedule.last_status === 'completed_with_errors' ? 'warning'
+              : schedule.last_status === 'skipped' ? 'muted'
+              : schedule.enabled ? 'accent' : 'muted';
             return (<div
             key={schedule.id}
             className={`${styles.scheduleCard} ${!schedule.enabled ? styles.scheduleCardDisabled : ''} ${editingId === schedule.id ? styles.scheduleCardActive : ''}`}
@@ -257,8 +351,13 @@ export function AutomationPage() {
                 <div className={styles.titleRow}>
                   <span className={styles.scheduleName}>{schedule.name}</span>
                 </div>
-                <span className={styles.scheduleCommand}>{schedule.command}</span>
+                <div className={styles.chipRow}>
+                  <span className={styles.scheduleCommand}>{schedule.command}</span>
+                  {schedule.max_ads ? <span className={styles.scheduleCommand} title={`Höchstens ${schedule.max_ads} Anzeigen je Lauf`}>max. {schedule.max_ads} je Lauf</span> : null}
+                </div>
+                {renderScheduleDetails(schedule, queueLine)}
               </div>
+
               <div className={styles.scheduleActions}>
                 {canEdit && <Button
                   variant="ghost"
@@ -268,7 +367,7 @@ export function AutomationPage() {
                   title="Jetzt ausführen"
                   aria-label="Jetzt ausführen"
                 >
-                  <UiIcon name="play" size={20} strokeWidth={1.75} />
+                  <UiIcon name="play" size="lg" strokeWidth={1.75} />
                 </Button>}
                 {canEdit && <Button
                   variant="ghost"
@@ -278,16 +377,25 @@ export function AutomationPage() {
                     if (editingId === schedule.id) {
                       setEditingId(null);
                     } else {
-                      setEditingId(schedule.id);
-                      setEditCron(schedule.cron);
-                      setEditCommand(schedule.command);
+                      openEdit(schedule);
                     }
                   }}
                   title="Bearbeiten"
                   aria-label="Bearbeiten"
                 >
-                  <UiIcon name="pencilSquare" size={20} strokeWidth={1.75} />
+                  <UiIcon name="pencilSquare" size="lg" strokeWidth={1.75} />
                 </Button>}
+                <Button
+                  variant="ghost"
+                  size="iconSm"
+                  loading={duplicating === schedule.id}
+                  disabled={duplicating !== null}
+                  onClick={() => handleDuplicate(schedule)}
+                  title="Duplizieren"
+                  aria-label="Duplizieren"
+                >
+                  {duplicating !== schedule.id && <UiIcon name="copy" size="lg" strokeWidth={1.75} />}
+                </Button>
                 {canEdit && <span className={styles.toggleWrap}>
                   <Toggle
                     checked={schedule.enabled}
@@ -297,35 +405,16 @@ export function AutomationPage() {
                 </span>}
               </div>
             </div>
-
-            {/* Status details */}
-            <div className={styles.scheduleDetails}>
-              <div className={styles.detailItem}>
-                <span className={styles.detailLabel}>Zeitplan:</span>
-                <span className={styles.detailValue}>{formatCron(schedule.cron)}</span>
-              </div>
-              {schedule.enabled && schedule.next_run && (
-                <div className={styles.detailItem}>
-                  <span className={styles.detailLabel}>Nächste Ausführung:</span>
-                  <span className={styles.detailValueMono}>{formatDate(schedule.next_run)}</span>
-                </div>
-              )}
-              {schedule.last_run && (
-                <div className={styles.detailItem}>
-                  <span className={styles.detailLabel}>Letzte Ausführung:</span>
-                  <span className={styles.detailValueMono}>{formatDate(schedule.last_run)}</span>
-                  {schedule.last_status && (
-                    <Badge variant={statusBadgeVariant(schedule.last_status)}>
-                      {jobStatusShortLabel(schedule.last_status)}
-                    </Badge>
-                  )}
-                </div>
-              )}
-            </div>
-
+            {renderScheduleDetails(schedule, queueLine)}
             {/* Edit panel */}
             {editingId === schedule.id && (
               <div className={styles.scheduleEdit}>
+                <Input
+                  label="Name"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  required
+                />
                 <ScheduleFields
                   key={schedule.id}
                   commandOptions={commandOptions}
@@ -333,13 +422,15 @@ export function AutomationPage() {
                   onCommandChange={setEditCommand}
                   initialCron={schedule.cron}
                   onCronChange={setEditCron}
+                  maxAds={editMaxAds}
+                  onMaxAdsChange={setEditMaxAds}
                 />
                 <div className={styles.formActions}>
                   <Button
                     variant="primary"
                     onClick={() => handleSaveEdit(schedule.id)}
                     loading={saving === schedule.id}
-                    disabled={!editCron}
+                    disabled={!editName.trim() || !editCron || !editCommandSupported || !readMaxAdsText(editMaxAds).valid}
                   >
                     Speichern
                   </Button>
@@ -349,10 +440,10 @@ export function AutomationPage() {
                   >
                     Abbrechen
                   </Button>
-                  {schedule.id.startsWith('custom-') && (
+                  {!schedule.system && (
                     <Button
                       variant="danger"
-                      onClick={() => handleDelete(schedule.id)}
+                      onClick={() => handleDelete(schedule)}
                     >
                       Löschen
                     </Button>
@@ -368,15 +459,19 @@ export function AutomationPage() {
       )}
 
       {/* Guidance callout: info tile left, main line and a smaller second line */}
-      <section className={styles.infoBox} aria-label="Hinweis">
-        <IconTile size="sm" tone="neutral">
-          <UiIcon name="info" size={18} />
-        </IconTile>
-        <div className={styles.infoText}>
-          <p className={styles.infoMain}>Bot-Befehle werden nacheinander ausgeführt (max. 1 gleichzeitig). Neue Jobs werden in die Warteschlange eingereiht.</p>
-          <p className={styles.infoSub}>Zeitpläne verwenden die Zeitzone des Servers.</p>
-        </div>
-      </section>
+      <Notice
+        silent
+        bordered
+        tone="info"
+        icon={(
+          <IconTile size="sm" tone="neutral">
+            <UiIcon name="info" size="md" />
+          </IconTile>
+        )}
+        note="Zeitpläne verwenden die Zeitzone des Servers."
+      >
+        Bot-Befehle werden nacheinander ausgeführt (max. 1 gleichzeitig). Neue Jobs werden in die Warteschlange eingereiht.
+      </Notice>
       </div>
       </PageSections>
     </PageContainer>

@@ -21,11 +21,22 @@
 }
 
 .sm {
-  height: var(--space-1-5);
+  height: var(--space-2);
   background: var(--bg-tertiary);
 
   .fill {
     transition: width var(--duration-slower) var(--ease-out);
+  }
+}
+
+// Segments sit side by side with a hairline gap and no rounding of their own; the track's rounding shapes the ends.
+.segmented {
+  display: flex;
+  gap: var(--space-px);
+
+  .fill {
+    flex: none;
+    border-radius: 0;
   }
 }
 
@@ -36,3 +47,4 @@
 .red { background: var(--red); }
 .yellow { background: var(--yellow); }
 .orange { background: var(--orange); }
+.muted { background: var(--text-muted); }

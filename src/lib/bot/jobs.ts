@@ -6,6 +6,7 @@ import { ApiError } from '@/lib/security/validation';
 import { toNFC } from '@/lib/images/normalize';
 import { notifySkippedRun, type SkipReason } from '@/lib/push/messages';
 import { reasonOf } from '@/lib/log/reason';
+import { onPublishJobFinished } from '@/lib/publish-throttle/runtime';
 
 const MAX_JOBS = 1000;
 
@@ -129,6 +130,7 @@ function assertQueueCapacity(userId: string): void {
  * Create a job and enqueue it: it starts immediately if no other job runs, else waits with status 'queued'.
  * `files`: workspace-relative ad files of a partial publish, stored so a repeat never falls back to all new ads. `log`: lines for the top
  * of the job log. `ignoreQuota`: the quota override, kept for a repeat of the job; the fee override is never stored (every repeat asks again).
+ * `exemptFromCap`: a batch the publish queue released is not the user's own request, so the per-user queue cap does not apply.
  */
 export function startJob(
   command: string,
@@ -136,9 +138,9 @@ export function startJob(
   userId: string = '',
   scheduledBy?: string,
   forceVisible: boolean = false,
-  options: { files?: string[]; log?: string[]; ignoreQuota?: boolean } = {},
+  options: { files?: string[]; log?: string[]; ignoreQuota?: boolean; exemptFromCap?: boolean } = {},
 ): Job {
-  assertQueueCapacity(userId);
+  if (!options.exemptFromCap) assertQueueCapacity(userId);
   cleanupJobs();
 
   const jobId = generateJobId(scheduledBy ? 'sched' : 'job');
@@ -168,7 +170,7 @@ export function startJob(
 
 /**
  * A job that never ran: the scheduler skipped it (e.g. the publish quota is full). It shows up in the job list
- * as completed with errors (a warning: nothing was published) with `message` as its whole log.
+ * as skipped (neither an error nor a warning) with `message` as its whole log.
  */
 export function recordSkippedJob(command: string, workspace: string, userId: string, scheduledBy: string, message: string, reason: SkipReason): Job {
   cleanupJobs();
@@ -176,7 +178,7 @@ export function recordSkippedJob(command: string, workspace: string, userId: str
   const job: Job = {
     job_id: generateJobId('sched'),
     command,
-    status: 'completed_with_errors',
+    status: 'skipped',
     started_at: now,
     finished_at: now,
     exit_code: 0,
@@ -188,6 +190,11 @@ export function recordSkippedJob(command: string, workspace: string, userId: str
   jobs.set(job.job_id, job);
   try { notifySkippedRun(job, reason); } catch (err) { console.warn('[jobs] push failed:', reasonOf(err)); }
   return job;
+}
+
+/** cancelJob answers at once; the publish queue settles the cancelled batch right after (the call itself never rejects). */
+function settleCancelled(job: Job): void {
+  onPublishJobFinished(job).catch((err) => console.warn('[jobs] publish queue settle failed:', reasonOf(err)));
 }
 
 /**
@@ -210,6 +217,18 @@ export function cancelJob(jobId: string): boolean {
     job.finished_at = new Date().toISOString();
     job.queue_position = undefined;
     job.retry_at = undefined;
+    settleCancelled(job);
+    return true;
+  }
+
+  // A job waiting for an MFA code has no process left; cancelling it ends it and frees its ads for the publish queue.
+  if (job.status === 'mfa_required') {
+    job.status = 'failed';
+    job.mfa_required = false;
+    job.exit_code = -1;
+    job.output += '\n--- Job abgebrochen ---\n';
+    job.finished_at = new Date().toISOString();
+    settleCancelled(job);
     return true;
   }
 
@@ -222,6 +241,7 @@ export function cancelJob(jobId: string): boolean {
   job.output += '\n--- Job abgebrochen ---\n';
   job.status = 'failed';
   job.waiting_for_user = false;
+  job.pause_reason = undefined;
   job.exit_code = -1;
   job.finished_at = new Date().toISOString();
 

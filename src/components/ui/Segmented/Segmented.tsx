@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { useScrollFade } from '@/hooks/useScrollFade';
 import styles from './Segmented.module.scss';
 
@@ -93,7 +93,7 @@ export function SegmentButton({
   children,
 }: {
   active?: boolean;
-  onClick: () => void;
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
   size?: 'sm';
   title?: string;
   ariaLabel?: string;
@@ -118,4 +118,9 @@ export function SegmentButton({
 /** Thin vertical line between two action segments. */
 export function SegmentDivider() {
   return <span className={styles.divider} aria-hidden="true" />;
+}
+
+/** Separate segmented pills in one row, the first at the left and the last at the right edge; on phones one under the other. */
+export function SegmentedRow({ children }: { children: ReactNode }) {
+  return <div className={styles.row}>{children}</div>;
 }

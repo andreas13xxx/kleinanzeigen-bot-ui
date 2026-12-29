@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { api } from '@/lib/api/client';
-import { UiIcon, Button, SearchField, SectionHeading, Segmented, SegmentButton, useToast } from '@/components/ui';
-import { LogTerminal } from './LogTerminal';
+import { UiIcon, Modal, SearchField, SectionHeading, Segmented, SegmentButton, useToast } from '@/components/ui';
+import { LogTerminal } from '@/components/ui/LogTerminal/LogTerminal';
+import { TerminalCopyButton } from './TerminalCopyButton';
 import { useAdminUsers } from '@/hooks/useAdminUsers';
 import styles from './LogViewer.module.scss';
 
@@ -68,14 +68,6 @@ export function LogViewer() {
     }
   }, [isFullscreen]);
 
-  // ESC closes fullscreen
-  useEffect(() => {
-    if (!isFullscreen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsFullscreen(false); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [isFullscreen]);
-
   const handleScroll = useCallback((ref: React.RefObject<HTMLDivElement | null>) => {
     if (!ref.current) return;
     const { scrollHeight, scrollTop, clientHeight } = ref.current;
@@ -107,15 +99,6 @@ export function LogViewer() {
     if (next && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
   }, [autoScroll]);
 
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(filteredLines.join('\n'));
-      toast('success', 'Logs kopiert');
-    } catch {
-      toast('error', 'Logs konnten nicht kopiert werden');
-    }
-  }, [filteredLines, toast]);
-
   // Terminal window: traffic-light bar with „Kopieren“, then the numbered lines
   const terminalWindow = (ref: React.RefObject<HTMLDivElement | null>, fullscreen: boolean) => (
     <LogTerminal
@@ -127,12 +110,7 @@ export function LogViewer() {
       size={fullscreen ? 'fill' : 'page'}
       bodyRef={ref}
       onScroll={() => handleScroll(ref)}
-      actions={(
-        <Button variant="darkSecondary" size="sm" onClick={handleCopy} title="Angezeigte Zeilen kopieren">
-          <UiIcon name="clipboard" size={12} strokeWidth={2} />
-          Kopieren
-        </Button>
-      )}
+      actions={<TerminalCopyButton lines={filteredLines} doneText="Logs kopiert" title="Angezeigte Zeilen kopieren" />}
     />
   );
 
@@ -159,11 +137,11 @@ export function LogViewer() {
         </SegmentButton>
         {fullscreen ? (
           <SegmentButton active={false} onClick={() => setIsFullscreen(false)} title="Schließen" ariaLabel="Schließen">
-            <UiIcon name="close" size={14} />
+            <UiIcon name="close" size="xs" />
           </SegmentButton>
         ) : (
           <SegmentButton active={false} onClick={() => setIsFullscreen(true)} title="Vollbild" ariaLabel="Vollbild">
-            <UiIcon name="maximize" size={14} />
+            <UiIcon name="maximize" size="xs" />
           </SegmentButton>
         )}
       </Segmented>
@@ -178,18 +156,17 @@ export function LogViewer() {
         {terminalWindow(bodyRef, false)}
       </div>
 
-      {isFullscreen && typeof document !== 'undefined' && createPortal(
-        <div className={styles.overlay} role="dialog" aria-modal="true">
-          <div className={styles.overlayInner}>
-            {toolbar(fullBodyRef, true)}
-            <div className={styles.overlayBody}>
-              {terminalWindow(fullBodyRef, true)}
-            </div>
-            <div className={styles.overlayEsc}>ESC zum Schließen</div>
-          </div>
-        </div>,
-        document.body,
-      )}
+      <Modal
+        open={isFullscreen}
+        onClose={() => setIsFullscreen(false)}
+        title="Bot-Log"
+        size="fullscreen"
+        header={toolbar(fullBodyRef, true)}
+        autoFocus={false}
+      >
+        {terminalWindow(fullBodyRef, true)}
+        <div className={styles.escHint}>ESC zum Schließen</div>
+      </Modal>
     </>
   );
 }

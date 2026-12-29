@@ -22,11 +22,19 @@ import { api } from '@/lib/api/client';
 import type { AdListItem } from '@/types/ad';
 import type { Job } from '@/types/bot';
 import { sortItems, type SortDir } from '@/hooks/useSort';
+import { clearStoredColumns, clearStoredColumnOrder, clearStoredFilter, readStoredFilterQuery, storeFilterQuery, urlHasFilterParam } from '@/lib/ads/view-persist';
+import { useDeviceSetting, type DeviceCodec } from '@/hooks/useDeviceSetting';
+import { useSetting } from '@/hooks/useSetting';
+
 import { activeCriteriaCount, countStatuses, filterAds, parseListFilter, type AdListFilter } from '@/lib/ads/list-filter';
 import { formatWeekdayDayMonth } from '@/lib/format-date';
 import styles from './ads.module.scss';
 
 type ViewMode = 'grid' | 'table';
+interface StoredSort { key: string; dir: SortDir }
+
+// Stored as plain text; anything but the two known modes counts as nothing stored
+const viewCodec: DeviceCodec<ViewMode> = { parse: (raw) => (raw === 'grid' || raw === 'table' ? raw : undefined), serialize: (value) => value };
 
 export default function AdsPage() {
   const { data, isLoading } = useAds();
@@ -38,42 +46,67 @@ export default function AdsPage() {
   const searchParams = useSearchParams();
   const listFilter = useMemo(() => parseListFilter(new URLSearchParams(searchParams.toString())), [searchParams]);
   const [search, setSearch] = useState('');
-  const [tableSortKey, setTableSortKey] = useState<AdSortKey>('title');
-  const [tableSortDir, setTableSortDir] = useState<SortDir>('asc');
+  // The sort of the last visit follows the account (every device); until it is loaded the default shows
+  const [storedSort, setStoredSort] = useSetting<StoredSort | null>('adList.sort');
+  const tableSortKey = (storedSort?.key ?? 'title') as AdSortKey;
+  const tableSortDir: SortDir = storedSort?.dir ?? 'asc';
   const compareFn = useMemo(() => makeCompare(statsData), [statsData]);
   const isMissing = useMemo(() => makeIsMissing(statsData), [statsData]);
 
   const handleTableSortChange = useCallback((key: AdSortKey, dir: SortDir) => {
-    setTableSortKey(key);
-    setTableSortDir(dir);
-  }, []);
+    void setStoredSort({ key, dir });
+  }, [setStoredSort]);
 
   // Criteria (category, shipping, price, interval, APR) live in the URL next to the status;
   // the filter popover applies status + criteria together on „Ergebnisse anzeigen“.
+  // The applied filter is mirrored to localStorage (without the transient priceDrop deep-link),
+  // so a fresh param-less visit restores it (URL params always win).
   const handleApplyFilter = useCallback((next: AdListFilter) => {
     const params = new URLSearchParams(searchParams.toString());
     const keys: Record<keyof AdListFilter, string> = {
-      status: 'status', category: 'category', shipping: 'shipping', priceMin: 'price_min', priceMax: 'price_max', interval: 'interval', apr: 'apr', priceDrop: 'price_drop',
+      status: 'status', exact: 'exact', category: 'category', shipping: 'shipping', priceMin: 'price_min', priceMax: 'price_max', interval: 'interval', apr: 'apr', priceDrop: 'price_drop',
     };
     for (const [field, param] of Object.entries(keys) as Array<[keyof AdListFilter, string]>) {
       const value = next[field];
-      if (value === null || value === undefined) params.delete(param);
-      else params.set(param, String(value));
+      if (value === null || value === undefined || value === false) params.delete(param);
+      else params.set(param, value === true ? '1' : String(value));
     }
+    storeFilterQuery(params);
     router.replace(`?${params.toString()}`);
   }, [router, searchParams]);
   const handleStatusChange = useCallback(
-    (status: string | null) => handleApplyFilter({ ...listFilter, status }),
+    (status: string | null) => handleApplyFilter({ ...listFilter, status, exact: false }),
     [handleApplyFilter, listFilter],
   );
 
-  const handleResetFilter = useCallback(() => router.replace('?'), [router]);
-  const [view, setView] = useState<ViewMode>(() => {
-    if (typeof window !== 'undefined') {
-      return (localStorage.getItem('adListView') as ViewMode) || 'grid';
+  // „Filter zurücksetzen“ also clears the stored filter and sort: the reset view (default status,
+  // title/asc order) stays the next visit's default.
+  const handleResetFilter = useCallback(() => {
+    clearStoredFilter();
+    void setStoredSort(null);
+    clearStoredColumns();
+    clearStoredColumnOrder();
+    router.replace('?');
+  }, [router, setStoredSort]);
+
+  // URL wins: a deep-link param never gets restored over. Whenever the URL becomes param-less
+  // (fresh mount, logo click back to /ads, back-navigation), the stored filter of the last choice
+  // becomes the URL again. The restored query is remembered so the loop (replace → effect) stops.
+  const restoredRef = useRef<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (urlHasFilterParam(params)) return;
+    const current = searchParams.toString();
+    if (restoredRef.current === current) return;
+    const stored = readStoredFilterQuery();
+    if (!stored || stored === current) {
+      restoredRef.current = current;
+      return;
     }
-    return 'grid';
-  });
+    restoredRef.current = stored;
+    router.replace(`?${stored}`);
+  }, [searchParams, router]);
+  const [view, setView] = useDeviceSetting<ViewMode>('adListView', 'grid', viewCodec);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
@@ -167,29 +200,33 @@ export default function AdsPage() {
     setSelectMode(true);
   }, [filteredAds]);
 
-  const handleViewChange = useCallback((v: ViewMode) => {
-    setView(v);
-    localStorage.setItem('adListView', v);
-  }, []);
+  const handleViewChange = useCallback((v: ViewMode) => setView(v), [setView]);
 
+  // File-drop overlay: only real file drags run this logic. Column drags carry
+  // 'text/plain' and must not be forced to dropEffect='copy' (invalidates the
+  // move-only drop in Chrome) or bump the drag counter.
   const handleGlobalDragEnter = useCallback((e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     dragCounter.current++;
-    if (e.dataTransfer.types.includes('Files')) setDragOver(true);
+    setDragOver(true);
   }, []);
 
   const handleGlobalDragLeave = useCallback((e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     dragCounter.current--;
     if (dragCounter.current === 0) setDragOver(false);
   }, []);
 
   const handleGlobalDragOver = useCallback((e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   }, []);
 
   const handleGlobalDrop = useCallback((e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     dragCounter.current = 0;
     setDragOver(false);
@@ -257,7 +294,7 @@ export default function AdsPage() {
             <ChoiceList>
               {/* Download all */}
               <ChoiceItem
-                icon={<UiIcon name="download" size={20} />}
+                icon={<UiIcon name="download" size="lg" />}
                 title="Alle herunterladen"
                 description="Bestehende Anzeigen importieren"
                 onClick={handleDownloadAll}
@@ -265,7 +302,7 @@ export default function AdsPage() {
               />
               {/* Manual create */}
               <ChoiceItem
-                icon={<UiIcon name="edit" size={20} />}
+                icon={<UiIcon name="edit" size="lg" />}
                 title="Manuell erstellen"
                 description="Alle Felder selbst ausfüllen"
                 onClick={() => router.push('/ads/new')}
@@ -273,7 +310,7 @@ export default function AdsPage() {
               {/* AI create — only when API key is configured */}
               {isAiAvailable && (
                 <ChoiceItem
-                  icon={<UiIcon name="sparkle" size={20} />}
+                  icon={<UiIcon name="sparkle" size="lg" />}
                   title="Mit KI erstellen"
                   description="KI füllt alle Felder aus"
                   onClick={() => router.push('/ads/ai')}
@@ -293,6 +330,7 @@ export default function AdsPage() {
             filter={listFilter}
             statusCounts={statusCounts}
             onApplyFilter={handleApplyFilter}
+            onReset={handleResetFilter}
             countForFilter={countForFilter}
             sortKey={tableSortKey}
             sortDir={tableSortDir}

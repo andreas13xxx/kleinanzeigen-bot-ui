@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api/client';
 import { useSort } from '@/hooks/useSort';
 import { formatDay } from '@/lib/format-date';
-import { Button, DropdownMenu, Input, PageAction, PageHeader, PageSections, ShowMoreList, TableActions, TableCard, TableEmpty, Td, Th, Tr, UiIcon, useToast } from '@/components/ui';
-import type { DropdownMenuItem } from '@/components/ui';
+import { copyText } from '@/lib/clipboard';
+import { Button, Input, PageAction, PageHeader, PageSections, RowMenu, ShowMoreList, TableCard, TableEmpty, Td, Th, Tr, UiIcon, useToast } from '@/components/ui';
 import type { Invite } from '@/types/auth';
 import { AdminTable } from './AdminTableCols';
 import styles from './InviteManager.module.scss';
@@ -53,10 +53,9 @@ export function InviteManager({ children }: { children?: ReactNode }) {
   }, [loadInvites]);
 
   const handleCopy = useCallback(async () => {
-    if (inviteUrl) {
-      await navigator.clipboard.writeText(inviteUrl);
-      toast('success', 'Link kopiert');
-    }
+    if (!inviteUrl) return;
+    if (await copyText(inviteUrl)) toast('success', 'Link kopiert');
+    else toast('error', `Link konnte nicht kopiert werden – Link: ${inviteUrl}`);
   }, [inviteUrl, toast]);
 
   const handleRevoke = useCallback(
@@ -181,35 +180,5 @@ function InviteActionMenu({
 }: {
   onRevoke: () => void;
 }) {
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
-
-  const items: DropdownMenuItem[] = [
-    {
-      label: 'Widerrufen',
-      icon: <UiIcon name="closeCircle" size={14} />,
-      onClick: onRevoke,
-      danger: true,
-    },
-  ];
-
-  return (
-    <TableActions>
-      <Button
-        variant="ghost"
-        size="iconSm"
-        onClick={(e) => {
-          e.stopPropagation();
-          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setMenuPos(menuPos ? null : { top: rect.bottom + 4, right: window.innerWidth - rect.right });
-        }}
-        aria-label="Aktionen"
-        title="Aktionen"
-      >
-        <UiIcon name="more" />
-      </Button>
-      {menuPos && (
-        <DropdownMenu items={items} pos={menuPos} onClose={() => setMenuPos(null)} />
-      )}
-    </TableActions>
-  );
+  return <RowMenu items={[{ label: 'Widerrufen', icon: <UiIcon name="closeCircle" size="xs" />, onClick: onRevoke, danger: true }]} />;
 }

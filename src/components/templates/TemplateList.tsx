@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api/client';
 import { AI_AD_HINTS_KEY } from '@/lib/ads/ai-ad-hints';
@@ -119,11 +119,11 @@ export function TemplateList() {
 
       {templates.length === 0 ? (
         <EmptyState
-          icon={<UiIcon name="fileTextPath" size={48} strokeWidth={1.5} />}
+          icon={<UiIcon name="fileTextPath" size="4xl" strokeWidth={1.5} />}
           title="Keine Vorlagen vorhanden"
           message="Erstelle eine Vorlage, um Anzeigen schneller zu erstellen."
           action={
-            <Button variant="primary" onClick={() => router.push('/templates?new=1')}>
+            <Button variant="primary" href="/templates?new=1">
               Erste Vorlage erstellen
             </Button>
           }
@@ -165,17 +165,18 @@ function TemplateCard({
   style?: React.CSSProperties;
 }) {
   const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
   const catName = useCategoryName();
 
   const items: DropdownMenuItem[] = [
     {
       label: 'Bearbeiten',
-      icon: <UiIcon name="edit" size={14} />,
+      icon: <UiIcon name="edit" size="xs" />,
       onClick: () => onEdit(tpl),
     },
     {
       label: 'Löschen',
-      icon: <UiIcon name="trash" size={14} />,
+      icon: <UiIcon name="trash" size="xs" />,
       onClick: () => onDelete(tpl),
       danger: true,
       separator: true,
@@ -202,6 +203,7 @@ function TemplateCard({
       {/* Context menu */}
       <div>
         <Button
+          ref={menuBtnRef}
           variant="ghost"
           size="iconSm"
           className={styles.cardMenuBtn}
@@ -212,9 +214,9 @@ function TemplateCard({
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
             setMenuPos(menuPos ? null : { top: rect.bottom + 4, right: window.innerWidth - rect.right });
           }}
-        ><UiIcon name="more" size={14} /></Button>
+        ><UiIcon name="more" size="xs" /></Button>
         {menuPos && (
-          <DropdownMenu items={items} pos={menuPos} onClose={() => setMenuPos(null)} />
+          <DropdownMenu items={items} pos={menuPos} anchorRef={menuBtnRef} onClose={() => setMenuPos(null)} />
         )}
       </div>
     </div>

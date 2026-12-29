@@ -1,19 +1,24 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAiModels } from '@/lib/api/queries/system';
 import { NoAccessState } from '@/components/shared/NoAccessState';
-import { Input, Textarea, Select, Toggle, Button, PageContainer, PageLoader, Section, SectionToolbar, PageHeader, ActionDock, DockLabel, FieldHint, useToast } from '@/components/ui';
+import { Input, Textarea, Select, Toggle, Button, PageContainer, PageLoader, Section, SectionToolbar, PageHeader, ActionDock, DockLabel, FieldHint, FieldLabel, useToast } from '@/components/ui';
 import { AdMenuIcon, AD_MENU_ICONS } from '@/components/ads/adMenuIcons';
 import { useOpenSections } from '@/hooks/useOpenSections';
 import { InfoTip } from '@/components/ads/AdForm/InfoTip';
+
 import { useKleinanzeigenLoginReset } from '@/hooks/useKleinanzeigenLoginReset';
 import { CarrierCard } from '@/components/shared/CarrierCard';
 import { ShippingSizeCards } from '@/components/shared/ShippingSizeCards';
 import { SHIPPING_SIZES } from '@/lib/shipping';
 import type { AiModelOption } from '@/app/api/system/ai-models/route';
+import { PublishLimitSection, type PublishLimitMeta, type StoredPublishLimit } from '@/components/settings/PublishLimitSection';
+import { StorageSection } from '@/components/settings/StorageSection';
+import { settingsSavedText } from '@/lib/publish-queue-text';
 import styles from '@/styles/settingsForm.module.scss';
 
 const MASKED_KEY = '••••••••';
@@ -26,6 +31,8 @@ interface ConfigData {
   diagnostics?: Record<string, unknown>;
   browser?: Record<string, unknown>;
   timeouts?: Record<string, unknown>;
+  publish_limit?: StoredPublishLimit;
+  publish_limit_meta?: PublishLimitMeta;
 }
 
 const PATH_RENAMING_OPTIONS = [
@@ -59,7 +66,7 @@ const TIMEOUT_FACTOR_OPTIONS = [
   { value: '5', label: '5× – nur bei anhaltenden Zeitüberschreitungen' },
 ];
 
-const SETTINGS_SECTIONS = ['publishing', 'deleting', 'download', 'ai', 'browser', 'diagnostics'] as const;
+const SETTINGS_SECTIONS = ['publishing', 'publish_limit', 'deleting', 'download', 'ai', 'browser', 'diagnostics', 'storage'] as const;
 
 const BROWSER_MODE_LABELS: Record<'auto' | 'headless' | 'visible', string> = {
   auto: 'Auto',
@@ -141,12 +148,18 @@ export default function SettingsPage() {
   // Timeouts — raw object preserves the bot's per-step timeouts on write; we only own `multiplier`.
   const [timeoutsConfig, setTimeoutsConfig] = useState<Record<string, unknown>>({});
   const [timeoutFactor, setTimeoutFactor] = useState('1');
+
+  // Publish limit — null while the server did not deliver it; `meta` carries read-only server facts.
+  const [publishLimit, setPublishLimit] = useState<StoredPublishLimit | null>(null);
+  const [savedPublishLimit, setSavedPublishLimit] = useState<StoredPublishLimit | null>(null);
+  const [publishLimitMeta, setPublishLimitMeta] = useState<PublishLimitMeta | null>(null);
   // A hand-edited factor outside the list (e.g. 2.5) stays selectable.
   const timeoutFactorOptions = useMemo(() => (
     TIMEOUT_FACTOR_OPTIONS.some((o) => o.value === timeoutFactor)
       ? TIMEOUT_FACTOR_OPTIONS
       : [...TIMEOUT_FACTOR_OPTIONS, { value: timeoutFactor, label: `${timeoutFactor.replace('.', ',')}× – eigener Wert` }]
   ), [timeoutFactor]);
+
 
   // Diagnostics — raw object preserves siblings (capture_log_copy, output_dir, …) on write.
   const [diagnosticsConfig, setDiagnosticsConfig] = useState<Record<string, unknown>>({});
@@ -156,6 +169,49 @@ export default function SettingsPage() {
   const [timingCollection, setTimingCollection] = useState(false);
 
   const sections = useOpenSections();
+
+  // One serialization of every field the form owns (the PUT payload shape; `excluded_shipping_options` sorted
+  // so a re-toggled order is no change). The baseline is taken after the GET filled the form and after every save.
+  const snapshot = useMemo(() => JSON.stringify({
+    after_delete: afterDelete,
+    publishing: {
+      ...publishingConfig,
+      local_path_renaming: { ...((publishingConfig.local_path_renaming as Record<string, unknown>) ?? {}), mode: pathRenaming },
+      delete_old_ads: deleteOldAds,
+      delete_old_ads_by_title: deleteOldAds === 'BEFORE_PUBLISH' && deleteOldAdsByTitle,
+      package_selection: packageSelection,
+    },
+    download: {
+      ...downloadConfig,
+      folder_name_template: folderTemplate,
+      ad_file_name_template: adFileTemplate,
+      rename_existing_folders: renameExisting,
+      include_all_matching_shipping_options: includeAllShipping,
+      excluded_shipping_options: [...excludedShipping].sort(),
+      preserve_local_settings: preserveLocal,
+      folder_name_max_length: parseInt(folderMaxLength) || 100,
+    },
+    ai: { ...aiConfig, api_key: aiApiKey, model: aiModel, model_vision: aiModelVision, prompt: aiPrompt, prompt_vision: aiPromptVision },
+    diagnostics: {
+      ...diagnosticsConfig,
+      capture_log_copy: captureLogCopy,
+      timing_collection: timingCollection,
+      capture_on: { ...((diagnosticsConfig.capture_on as Record<string, unknown>) ?? {}), login_detection: captureLoginDetection, publish: capturePublish },
+    },
+    browser: { ...browserConfig, mode: browserMode },
+    timeouts: { ...timeoutsConfig, multiplier: Number(timeoutFactor) },
+    ...(publishLimit ? { publish_limit: publishLimit } : {}),
+  }), [afterDelete, publishingConfig, pathRenaming, deleteOldAds, deleteOldAdsByTitle, packageSelection, downloadConfig, folderTemplate, adFileTemplate, renameExisting, includeAllShipping, excludedShipping, preserveLocal, folderMaxLength, aiConfig, aiApiKey, aiModel, aiModelVision, aiPrompt, aiPromptVision, diagnosticsConfig, captureLoginDetection, capturePublish, captureLogCopy, timingCollection, browserConfig, browserMode, timeoutsConfig, timeoutFactor, publishLimit]);
+
+  const [baseline, setBaseline] = useState('');
+  // The ref keeps the current snapshot readable from the save handler without re-creating it.
+  const snapshotRef = useRef('');
+  snapshotRef.current = snapshot;
+  // The GET fills every field (loading flips false afterwards); the baseline is the snapshot of that filled form.
+  useEffect(() => { if (!loading) setBaseline(snapshotRef.current); }, [loading]); // once per load
+  // Dirty: any field differs from the baseline (taken after loading and after saving).
+  const isDirty = snapshot !== baseline;
+  useLeaveGuard(isDirty, { title: 'Änderungen verwerfen?', message: 'Deine Einstellungen auf dieser Seite sind noch nicht gespeichert.' });
 
   const toggleExcludedShipping = useCallback((id: string) => {
     setExcludedShipping((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -218,6 +274,12 @@ export default function SettingsPage() {
         setCapturePublish(!!captureOn.publish);
         setCaptureLogCopy(!!diagnostics.capture_log_copy);
         setTimingCollection(!!diagnostics.timing_collection);
+
+        if (data.publish_limit && data.publish_limit_meta) {
+          setSavedPublishLimit(data.publish_limit);
+          setPublishLimit(data.publish_limit);
+          setPublishLimitMeta(data.publish_limit_meta);
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -226,7 +288,7 @@ export default function SettingsPage() {
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      await api.put('/api/system/config', {
+      const result: { started?: number } = await api.put('/api/system/config', {
         deleting: { after_delete: afterDelete },
         publishing: {
           ...publishingConfig,
@@ -274,14 +336,18 @@ export default function SettingsPage() {
         // survive a round-trip through the settings form.
         browser: { ...browserConfig, mode: browserMode },
         timeouts: { ...timeoutsConfig, multiplier: Number(timeoutFactor) },
+        ...(publishLimit ? { publish_limit: publishLimit } : {}),
       });
-      toast('success', 'Einstellungen gespeichert');
+      toast('success', settingsSavedText(result.started));
+      if (publishLimit) setSavedPublishLimit(publishLimit);
+      // The saved state is the new baseline; the leave guard passes until the next edit.
+      setBaseline(snapshotRef.current);
     } catch (err) {
       toast('error', (err as Error).message);
     } finally {
       setSaving(false);
     }
-  }, [afterDelete, publishingConfig, pathRenaming, deleteOldAds, deleteOldAdsByTitle, packageSelection, downloadConfig, folderTemplate, adFileTemplate, renameExisting, includeAllShipping, excludedShipping, preserveLocal, folderMaxLength, aiConfig, aiApiKey, aiModel, aiModelVision, aiPrompt, aiPromptVision, diagnosticsConfig, captureLoginDetection, capturePublish, captureLogCopy, timingCollection, browserConfig, browserMode, timeoutsConfig, timeoutFactor, toast]);
+  }, [afterDelete, publishingConfig, pathRenaming, deleteOldAds, deleteOldAdsByTitle, packageSelection, downloadConfig, folderTemplate, adFileTemplate, renameExisting, includeAllShipping, excludedShipping, preserveLocal, folderMaxLength, aiConfig, aiApiKey, aiModel, aiModelVision, aiPrompt, aiPromptVision, diagnosticsConfig, captureLoginDetection, capturePublish, captureLogCopy, timingCollection, browserConfig, browserMode, timeoutsConfig, timeoutFactor, publishLimit, toast]);
 
   if (!isAdmin) {
     return <NoAccessState message="Diese Einstellungen gelten für alle Workspaces und sind nur für Administratoren zugänglich." />;
@@ -330,6 +396,17 @@ export default function SettingsPage() {
           />
         </Section>
 
+        {publishLimit && publishLimitMeta && (
+          <PublishLimitSection
+            value={publishLimit}
+            saved={savedPublishLimit ?? publishLimit}
+            onChange={setPublishLimit}
+            meta={publishLimitMeta}
+            open={sections.isOpen('publish_limit')}
+            onToggle={() => sections.toggle('publish_limit')}
+          />
+        )}
+
         <Section icon="trash" title="Löschen" desc="Verhalten nach dem Löschen einer Anzeige per delete-Befehl." meta={AFTER_DELETE_OPTIONS.find((o) => o.value === afterDelete)?.label} open={sections.isOpen('deleting')} onToggle={() => sections.toggle('deleting')}>
           <Select
             label={<>Nach dem Löschen <InfoTip text="Was soll nach dem Löschen einer Anzeige passieren? Nichts: Die Anzeige bleibt unverändert gespeichert. Zurücksetzen: Sie wird beim nächsten Publish wie eine neue Anzeige behandelt. Deaktivieren: Sie wird nicht mehr automatisch eingestellt, bis du sie manuell reaktivierst." /></>}
@@ -347,7 +424,7 @@ export default function SettingsPage() {
           <Toggle label={<>Lokale Einstellungen erhalten <InfoTip text="Bewahrt lokale Werte (Preisreduktion, Republication-Intervall, Repost-/Reduktions-Zähler, Online-Status und Ablaufdatum aus sync-status) beim erneuten Download einer bereits gespeicherten Anzeige. Nützlich, um Live-Änderungen zu übernehmen ohne lokale Konfiguration zu verlieren." /></>} checked={preserveLocal} onChange={setPreserveLocal} />
           <Toggle label={<>Alle passenden Versandoptionen <InfoTip text="Wenn aktiv, werden alle zur Paketgröße passenden Versandoptionen übernommen statt nur der günstigsten." /></>} checked={includeAllShipping} onChange={setIncludeAllShipping} />
           <div>
-            <label className="formLabel">Ausgeschlossene Versandoptionen <InfoTip text="Aktivierte Optionen werden beim Download nie übernommen — auch wenn sie zur Paketgröße passen. Nützlich, wenn du z.B. keinen Hermes-Shop in der Nähe hast. Es lassen sich nur Optionen aus EINER Größengruppe kombinieren (S, M oder L)." /></label>
+            <FieldLabel>Ausgeschlossene Versandoptionen <InfoTip text="Aktivierte Optionen werden beim Download nie übernommen — auch wenn sie zur Paketgröße passen. Nützlich, wenn du z.B. keinen Hermes-Shop in der Nähe hast. Es lassen sich nur Optionen aus EINER Größengruppe kombinieren (S, M oder L)." /></FieldLabel>
             {(() => {
               const summary = SHIPPING_SIZES
                 .map((s) => ({
@@ -461,6 +538,8 @@ Immer sichtbar: Der Bot öffnet für jeden Job ein eigenes Fenster zum Mitschaue
           <Toggle label={<>Timeout-Timing erfassen <InfoTip text="Sammelt lokale Timeout-Zeitdaten und schreibt sie in die Diagnose-JSON. Nützlich zum Troubleshooting und Feinjustieren von Timeouts." /></>} checked={timingCollection} onChange={setTimingCollection} />
           <Toggle label={<>Log-Kopie in Diagnose <InfoTip text="Kopiert beim Erstellen einer Diagnose-Aufnahme die komplette Bot-Logdatei mit hinein. Kann Log-Inhalte duplizieren, hilft aber bei der Fehlersuche." /></>} checked={captureLogCopy} onChange={setCaptureLogCopy} />
         </Section>
+
+        <StorageSection admin open={sections.isOpen('storage')} onToggle={() => sections.toggle('storage')} />
       </div>
 
       <ActionDock status="Gilt für alle Workspaces">

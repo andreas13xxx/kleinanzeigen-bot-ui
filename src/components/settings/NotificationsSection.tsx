@@ -1,10 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge, Button, FieldHint, Section, Toggle, useToast } from '@/components/ui';
+import { Badge, Button, FieldHint, Input, Notice, Section, Select, Toggle, useToast } from '@/components/ui';
 import { InfoTip } from '@/components/ads/AdForm/InfoTip';
 import { InstallHelpModal } from '@/components/pwa/InstallHelpModal';
-import { QuietTimeField } from '@/components/settings/QuietTimeField';
 import { useAuth } from '@/hooks/useAuth';
 import { usePushSubscription } from '@/hooks/usePushSubscription';
 import { useDeviceInstall } from '@/lib/pwa/install-prompt';
@@ -12,7 +11,7 @@ import { deviceTimeZone } from '@/lib/pwa/push-device';
 import { germanErrorText } from '@/lib/pwa/error-text';
 import { formatDay } from '@/lib/format-date';
 import { isIpad, isTouchMac } from '@/lib/pwa/platform';
-import type { BadgeSources, PushType } from '@/lib/push/types';
+import { QUOTA_WARN_PERCENTS, type BadgeSources, type PushType, type QuotaWarnPercent } from '@/lib/push/types';
 import formStyles from '@/styles/settingsForm.module.scss';
 import styles from './PwaSettings.module.scss';
 
@@ -23,7 +22,11 @@ interface ToggleRow {
 }
 
 const COMMON_TOGGLES: ToggleRow[] = [
-  { type: 'action_required', label: 'Bot braucht mich (MFA, Login)' },
+  {
+    type: 'action_required',
+    label: 'Bot braucht mich (MFA, Login, Veröffentlichen angehalten)',
+    tip: 'MFA-Code, Anmeldung oder Zahlung im Bot-Browser, und wenn das Veröffentlichen anhält: Captcha, Zahlung, Fehlläufe, volles Kontingent.',
+  },
   {
     type: 'review_pending',
     label: 'KI-Antwort wartet auf Freigabe',
@@ -39,6 +42,8 @@ const COMMON_TOGGLES: ToggleRow[] = [
   },
   { type: 'messaging_lost', label: 'Nachrichten-Verbindung getrennt' },
 ];
+
+const QUOTA_WARN_OPTIONS = QUOTA_WARN_PERCENTS.map((v) => ({ value: String(v), label: `${v} %` }));
 
 const BADGE_CHECKS: { key: keyof BadgeSources; label: string }[] = [
   { key: 'messages', label: 'Ungelesene Nachrichten' },
@@ -106,9 +111,9 @@ export function NotificationsSection({ open: openProp, onToggle }: { open?: bool
 
     if (push.state === 'insecure') {
       return (
-        <div className={formStyles.infoBox}>
+        <Notice silent bordered compact tone="info" className={formStyles.noticeGap}>
           Benachrichtigungen brauchen eine gesicherte Verbindung (HTTPS). Öffne Kleinanzeigen Bot UI über eine https://-Adresse, dann lassen sie sich hier einschalten.
-        </div>
+        </Notice>
       );
     }
 
@@ -117,9 +122,9 @@ export function NotificationsSection({ open: openProp, onToggle }: { open?: bool
         const device = isIpad(navigator.userAgent, isTouchMac()) ? 'iPad' : 'iPhone';
         return (
           <>
-            <div className={formStyles.infoBox}>
+            <Notice silent bordered compact tone="info" className={formStyles.noticeGap}>
               {`Auf dem ${device} gibt es Benachrichtigungen erst, wenn Kleinanzeigen Bot UI zum Home-Bildschirm hinzugefügt ist. Öffne die App danach vom Home-Bildschirm und schalte sie hier ein.`}
-            </div>
+            </Notice>
             <div className={styles.actions}>
               <Button variant="primary" size="sm" className="touchTarget" onClick={() => setHelpOpen(true)}>{"So geht's"}</Button>
             </div>
@@ -127,14 +132,14 @@ export function NotificationsSection({ open: openProp, onToggle }: { open?: bool
           </>
         );
       }
-      return <div className={formStyles.infoBox}>Dieser Browser unterstützt keine Benachrichtigungen.</div>;
+      return <Notice silent bordered compact tone="info" className={formStyles.noticeGap}>Dieser Browser unterstützt keine Benachrichtigungen.</Notice>;
     }
 
     if (push.state === 'denied') {
       return (
-        <div className={formStyles.infoBox}>
+        <Notice silent bordered compact tone="info" className={formStyles.noticeGap}>
           Benachrichtigungen sind in den Einstellungen deines Browsers blockiert. Erlaube sie dort für diese Seite und lade die Seite danach neu.
-        </div>
+        </Notice>
       );
     }
 
@@ -208,14 +213,28 @@ export function NotificationsSection({ open: openProp, onToggle }: { open?: bool
         ))}
 
         <Toggle
-          label={<>Ruhezeiten <InfoTip text="In dieser Zeit kommen keine Benachrichtigungen – außer wenn der Bot dich braucht (MFA, Login)." /></>}
+          label={<>Kontingent-Warnung <InfoTip text="Meldet dir, wenn so viel deiner kostenlosen Anzeigen bei Kleinanzeigen genutzt ist – einmal pro Überschreiten. In den Ruhezeiten kommt sie danach." /></>}
+          checked={push.quotaWarn.enabled}
+          onChange={(enabled) => { push.setQuotaWarn({ ...push.quotaWarn, enabled }).catch(fail); }}
+        />
+        {push.quotaWarn.enabled && (
+          <Select
+            label="Warnen ab"
+            options={QUOTA_WARN_OPTIONS}
+            value={String(push.quotaWarn.percent)}
+            onChange={(e) => { push.setQuotaWarn({ ...push.quotaWarn, percent: Number(e.target.value) as QuotaWarnPercent }).catch(fail); }}
+          />
+        )}
+
+        <Toggle
+          label={<>Ruhezeiten <InfoTip text="In dieser Zeit kommen keine Benachrichtigungen – außer wenn der Bot dich braucht (MFA, Login, angehaltenes Veröffentlichen). Kontingent-Pushes warten bis zum Ende der Ruhezeit." /></>}
           checked={push.quiet.enabled}
           onChange={(enabled) => setQuietField({ enabled })}
         />
         {push.quiet.enabled && (
           <div className={styles.timeRow}>
-            <QuietTimeField label="von" value={push.quiet.from} onChange={(from) => setQuietField({ from })} />
-            <QuietTimeField label="bis" value={push.quiet.to} onChange={(to) => setQuietField({ to })} />
+            <Input label="Von" type="time" flush value={push.quiet.from} onChange={(e) => { if (e.target.value) setQuietField({ from: e.target.value }); }} />
+            <Input label="Bis" type="time" flush value={push.quiet.to} onChange={(e) => { if (e.target.value) setQuietField({ to: e.target.value }); }} />
           </div>
         )}
 
@@ -239,11 +258,20 @@ export function NotificationsSection({ open: openProp, onToggle }: { open?: bool
     );
   };
 
+  // The meta pill mirrors the state the body explains; „disabled“ (server) never renders this component.
+  const stateLabel = (): string => {
+    if (push.state === 'on') return 'Aktiv';
+    if (push.state === 'denied') return 'Blockiert';
+    if (push.state === 'off') return 'Inaktiv';
+    return 'Nicht verfügbar';
+  };
+
   return (
     <Section
       icon="bell"
       title="Benachrichtigungen"
       desc="Hinweise auf diesem Gerät, auch wenn Kleinanzeigen Bot UI nicht geöffnet ist."
+      meta={stateLabel()}
       open={open}
       onToggle={onToggle ?? (() => setOwnOpen((v) => !v))}
     >

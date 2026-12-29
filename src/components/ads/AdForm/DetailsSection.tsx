@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { Input, Select, Textarea, Button, Segmented, SegmentButton, Section } from '@/components/ui';
+import { Input, Select, Textarea, Button, Segmented, SegmentButton, Section, FieldHint, Notice } from '@/components/ui';
 import type { AiAdHints } from '@/lib/ads/ai-ad-hints';
 import type { CatalogStatus } from '@/hooks/useCatalogStatus';
 import { CatalogStatusHint } from './CatalogStatusHint';
@@ -38,6 +38,7 @@ import { PriceComparison } from './PriceComparison';
 import { categoryLabel } from '@/lib/ads/category-path';
 import { takeOverPrice } from '@/lib/ads/price-comparison';
 import type { PriceComparison as Comparison } from '@/types/price-comparison';
+import type { PriceSuggestion } from '@/types/stats';
 import { attrBase, getLabel } from '@/lib/ads/category-attributes';
 import { loadedCatalog } from '@/lib/ads/category-attributes-client';
 import { planCategoryChange } from '@/lib/ads/category-change';
@@ -92,13 +93,15 @@ interface DetailsSectionProps {
   skipRequiredFields?: boolean;
   /** The offline capture page: no server features (AI, Kleinanzeigen suggestions, price comparison); photos come from the page. */
   offline?: OfflineCapture;
+  /** The recommendation stored with the online ad (shown in the price comparison until the live answer is in). */
+  storedPriceSuggestion?: PriceSuggestion;
 }
 
 // Attribute base name as the bot reports it: color_s__v5 / handy_telekom.color_s → color.
 const attrValue = (values: Record<string, string | undefined>, base: string) =>
   Object.entries(values).find(([k]) => attrBase(k) === base)?.[1];
 
-export function DetailsSection({ adFile, isEdit = false, initialFiles, pendingFilesRef, priceHint, onDropHandlerReady, onImagesBusyChange, lockedFields, defaultSizeGroup, legacyShippingCosts, adIssue, categoryHints, feeNotice, feeCategoryChange = false, feeFooter, skipRequiredFields = false, offline }: DetailsSectionProps) {
+export function DetailsSection({ adFile, isEdit = false, initialFiles, pendingFilesRef, priceHint, onDropHandlerReady, onImagesBusyChange, lockedFields, defaultSizeGroup, legacyShippingCosts, adIssue, categoryHints, feeNotice, feeCategoryChange = false, feeFooter, skipRequiredFields = false, offline, storedPriceSuggestion }: DetailsSectionProps) {
   // Offline form: without the catalog the category cannot be chosen; the draft keeps none and it is picked when adopting.
   const categoriesMissing = offline?.categories === 'missing';
   const isLocked = useCallback((field: string) => lockedFields?.includes(field) ?? false, [lockedFields]);
@@ -404,7 +407,7 @@ export function DetailsSection({ adFile, isEdit = false, initialFiles, pendingFi
     }
   }, [priceHint, setValue, toast]);
 
-  const handleApplyComparison = useCallback((comparison: Comparison) => {
+  const handleApplyComparison = useCallback((comparison: Pick<Comparison, 'recommendedPrice'>) => {
     const taken = takeOverPrice(comparison, getValues('price_type'));
     setValue('price', taken.price, { shouldDirty: true });
     if (taken.priceType) setValue('price_type', taken.priceType, { shouldDirty: true });
@@ -483,9 +486,9 @@ export function DetailsSection({ adFile, isEdit = false, initialFiles, pendingFi
         })}
         onFocus={(e) => { titleAtFocus.current = e.target.value; }}
       />
-      <div className={styles.tip}>
+      <FieldHint className={styles.hugField}>
         Tipp: Mit einem aussagekräftigen Titel verkaufst du besser.
-      </div>
+      </FieldHint>
 
       {/* Category */}
       {/* Field, hints and chips */}
@@ -585,9 +588,9 @@ export function DetailsSection({ adFile, isEdit = false, initialFiles, pendingFi
             onDropHandlerReady={onDropHandlerReady}
             onBusyChange={onImagesBusyChange}
           />
-          <div className={styles.tipImages}>
+          <FieldHint className={styles.hugBlock}>
             Tipp: Bis zu {MAX_AD_IMAGES} Bilder. Drag & Drop zum Sortieren. Klick für Vorschau.
-          </div>
+          </FieldHint>
         </>
       )}
 
@@ -654,7 +657,7 @@ export function DetailsSection({ adFile, isEdit = false, initialFiles, pendingFi
           />
         </div>
       )}
-      {feeFooter && <p className={styles.feeHint} role="status">{feeFooterLine(feeFooter)}</p>}
+      {feeFooter && <FieldHint status tone="warning" className={styles.hugField}>{feeFooterLine(feeFooter)}</FieldHint>}
 
       {/* Price hint from AI */}
       {priceShown && priceHint && (priceHint.suggestion || priceHint.market_low) && (
@@ -666,6 +669,7 @@ export function DetailsSection({ adFile, isEdit = false, initialFiles, pendingFi
         <PriceComparison
           state={priceComparison}
           categoryLabel={categoryLabel(category, (id) => catalogData?.categories[id]?.category_name)}
+          stored={storedPriceSuggestion}
           onApply={handleApplyComparison}
         />
       )}
@@ -702,9 +706,9 @@ export function DetailsSection({ adFile, isEdit = false, initialFiles, pendingFi
       {shippingShown && showShipping && packageSizesShown && (
         <>
           {shippingOptions.length === 0 && legacyShippingCosts != null && (
-            <p className={styles.migrationBanner} role="alert">
+            <Notice tone="warning" role="alert" compact className={styles.groupNotice}>
               Individueller Versand ({formatEuro2(legacyShippingCosts)}) wird von Kleinanzeigen nicht mehr unterstützt. Bitte wähle eine Paketgröße — der alte Versandpreis wird beim Speichern entfernt.
-            </p>
+            </Notice>
           )}
           <ShippingPicker
             selectedOptions={shippingOptions}
@@ -770,7 +774,7 @@ function PriceHintBox({
         )}
       </div>
       {priceHint.condition_note && (
-        <div className={styles.priceHintNote}>{priceHint.condition_note}</div>
+        <p className={styles.priceHintNote}>{priceHint.condition_note}</p>
       )}
     </div>
   );

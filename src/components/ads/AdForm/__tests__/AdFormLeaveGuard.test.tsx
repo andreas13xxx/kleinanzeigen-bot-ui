@@ -65,8 +65,9 @@ const typeInto = async (el: HTMLInputElement | HTMLTextAreaElement, value: strin
 beforeEach(async () => {
   Object.values(mocks.router).forEach((fn) => fn.mockReset());
   Object.values(mocks.api).forEach((fn) => fn.mockReset());
-  mocks.api.get.mockResolvedValue({});
+  mocks.api.get.mockImplementation(async (url: string) => (url === '/api/data/quota/current' ? null : {}));
   mocks.api.delete.mockResolvedValue({});
+  mocks.api.post.mockResolvedValue({});
   mocks.showConfirm.mockReset();
   mocks.showConfirm.mockResolvedValue(false);
   mocks.normalize.mockReset();

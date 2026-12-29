@@ -8,18 +8,21 @@ import {
   type ReactNode,
   type ReactElement,
   type MouseEvent,
+  type CSSProperties,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { useSwipeDownClose } from '@/hooks/useSwipeDownClose';
 import { useExitPresence } from '@/hooks/useExitPresence';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import styles from './Modal.module.scss';
 import { CloseButton } from '../CloseButton/CloseButton';
 import { IconTile, type IconTileTone } from '../IconTile/IconTile';
 import { Button } from '../Button/Button';
 import { UiIcon } from '../UiIcon/UiIcon';
 import { Input } from '../Input/Input';
+import { ChartLegend } from '../ChartLegend/ChartLegend';
 
 /** Same breakpoint as the /ads filter sheet. */
 const PHONE_SHEET_QUERY = '(max-width: 560px)';
@@ -48,6 +51,13 @@ interface ModalProps {
   /** Edge-to-edge body and a larger radius, for dialogs that lay out their own sections. On phones (≤560px) it is an
       iOS bottom sheet like the /ads filter: grabber, rounded top, swipe down on the header closes it. */
   sheet?: boolean;
+  /** `window`: fixed tall window (embedded views such as the login browser); `fullscreen`: the whole viewport, no margin or
+      radius (log viewer). Both give the body a tight padding and lay it out as a column the caller's content fills. */
+  size?: 'window' | 'fullscreen';
+  /** Controls in the default header row, left of the close button. */
+  actions?: ReactNode;
+  /** Leaves the close button out of the default header row (the caller offers its own way out). */
+  hideClose?: boolean;
 }
 
 export function Modal({
@@ -65,6 +75,9 @@ export function Modal({
   iconTone,
   description,
   sheet = false,
+  size,
+  actions,
+  hideClose = false,
 }: ModalProps): ReactElement | null {
   const contentRef = useRef<HTMLDivElement>(null);
   const presence = useExitPresence(open);
@@ -110,33 +123,7 @@ export function Modal({
     };
   }, [open, autoFocus, handleKeyDown]);
 
-  // Trap focus within modal
-  useEffect(() => {
-    if (!open) return;
-
-    function handleTab(e: KeyboardEvent): void {
-      if (e.key !== 'Tab' || !contentRef.current) return;
-
-      const focusable = contentRef.current.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusable.length === 0) return;
-
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-
-    document.addEventListener('keydown', handleTab);
-    return () => document.removeEventListener('keydown', handleTab);
-  }, [open]);
+  useFocusTrap(contentRef, open);
 
   function handleOverlayClick(e: MouseEvent): void {
     if (e.target === e.currentTarget) onClose();
@@ -150,6 +137,8 @@ export function Modal({
     sheet && styles.contentSheet,
     fullScreenMobile && styles.contentFullMobile,
     maxWidth && styles.contentMaxWidth,
+    size === 'window' && styles.contentWindow,
+    size === 'fullscreen' && styles.contentFullscreen,
   ]
     .filter(Boolean)
     .join(' ');
@@ -181,10 +170,11 @@ export function Modal({
               <h2 className={styles.title}>{title}</h2>
               {description && <p className={styles.description}>{description}</p>}
             </div>
-            <CloseButton onClick={onClose} />
+            {actions && <div className={styles.headerActions}>{actions}</div>}
+            {!hideClose && <CloseButton onClick={onClose} />}
           </div>
         )}
-        {children != null && children !== false && <div className={sheet ? styles.bodySheet : styles.body}>{children}</div>}
+        {children != null && children !== false && <div className={[sheet ? styles.bodySheet : styles.body, size && styles.bodyFill].filter(Boolean).join(' ')}>{children}</div>}
         {footer && <div className={sheet ? styles.footerSheet : styles.footer}>{footer}</div>}
       </div>
     </div>,
@@ -227,8 +217,10 @@ export function ModalList({ children }: { children: ReactNode }): ReactElement {
   return <ul className={styles.list}>{children}</ul>;
 }
 
-/** One row: title, an optional muted line below it, an optional value on the right (e.g. a price). */
-export function ModalListItem({ title, text, value }: { title: ReactNode; text?: ReactNode; value?: ReactNode }): ReactElement {
+/** One row: title, an optional muted line below it, an optional value on the right (e.g. a price).
+ *  `plain` drops the tile and the bold title: a sentence, not an item row. */
+export function ModalListItem({ title, text, value, plain }: { title: ReactNode; text?: ReactNode; value?: ReactNode; plain?: boolean }): ReactElement {
+  if (plain) return <li className={styles.listItemPlain}>{title}</li>;
   return (
     <li className={styles.listItem}>
       <span className={styles.listItemMain}>
@@ -237,6 +229,39 @@ export function ModalListItem({ title, text, value }: { title: ReactNode; text?:
       </span>
       {value && <span className={styles.listItemValue}>{value}</span>}
     </li>
+  );
+}
+
+export type ModalMeterTone = 'green' | 'yellow' | 'orange' | 'red' | 'accent' | 'free';
+
+/** One part of a split bar: its size in the bar's unit (e.g. ads), its colour and its legend text. */
+export interface ModalMeterSegment { value: number; tone: ModalMeterTone; legend: string }
+
+const METER_TONE: Record<ModalMeterTone, string> = {
+  green: styles.meterGreen,
+  yellow: styles.meterYellow,
+  orange: styles.meterOrange,
+  red: styles.meterRed,
+  accent: styles.meterAccent,
+  free: styles.meterFree,
+};
+
+/** Split bar of a dialog (e.g. quota: used / this run / free after): head line, toned segments in one unit, legend with dots. Empty segments are left out. */
+export function ModalMeter({ title, value, segments }: { title: ReactNode; value: ReactNode; segments: ModalMeterSegment[] }): ReactElement {
+  const shown = segments.filter((s) => s.value > 0);
+  return (
+    <div className={styles.meter}>
+      <div className={styles.meterHead}>
+        <span>{title}</span>
+        <b className={styles.meterValue}>{value}</b>
+      </div>
+      <div className={styles.meterSplit} role="img" aria-label={shown.map((s) => s.legend).join(', ')}>
+        {shown.map((s) => (
+          <span key={s.legend} className={`${styles.meterSegment} ${METER_TONE[s.tone]}`} style={{ '--seg-flex': s.value } as CSSProperties} />
+        ))}
+      </div>
+      <ChartLegend layout="row" items={shown.map((s) => ({ key: s.legend, label: s.legend, tone: METER_TONE[s.tone] }))} />
+    </div>
   );
 }
 
@@ -266,6 +291,8 @@ interface ConfirmDialogProps {
   bullets?: string[];
   confirmVariant: ConfirmVariant;
   extras: ConfirmExtra[];
+  /** Header line under the title; defaults to a general line about the kind of step. */
+  description?: string;
   /** The confirm button stays disabled until this exact text is typed into the field under the message. */
   phrase?: string;
   onDone: (confirmed: boolean) => void;
@@ -282,7 +309,7 @@ function withBoldQuotes(text: string): ReactNode {
 
 /** The confirmation is a regular Modal: icon, title and a general line about the kind of step in the header,
     the caller's message (with the item it names), bullets and links in the body, footer buttons. */
-function ConfirmDialog({ title, message, confirmText, cancelText, bullets, confirmVariant, extras, phrase, onDone }: ConfirmDialogProps): ReactElement {
+function ConfirmDialog({ title, message, confirmText, cancelText, bullets, confirmVariant, extras, description, phrase, onDone }: ConfirmDialogProps): ReactElement {
   const [typed, setTyped] = useState('');
   const locked = phrase !== undefined && typed !== phrase;
   const leave = (link: ConfirmExtra) => {
@@ -299,7 +326,7 @@ function ConfirmDialog({ title, message, confirmText, cancelText, bullets, confi
       title={title}
       icon={danger ? TRASH_ICON : QUESTION_ICON}
       iconTone={danger ? 'danger' : 'accent'}
-      description={danger ? 'Dieser Schritt lässt sich nicht rückgängig machen.' : 'Bitte bestätige diesen Schritt.'}
+      description={description ?? (danger ? 'Dieser Schritt lässt sich nicht rückgängig machen.' : 'Bitte bestätige diesen Schritt.')}
       autoFocus={false}
       footer={
         <>
@@ -319,18 +346,24 @@ function ConfirmDialog({ title, message, confirmText, cancelText, bullets, confi
         {bullets && bullets.length > 0 && (
           <ModalList>
             {bullets.map((bullet) => {
-              // „Titel – Grund – …“: the ad's title on top, the reason below
+              // „Titel – Grund“ items are ad rows (tinted tiles); plain sentences stay simple list text
               const [head, ...rest] = bullet.split(' – ');
-              return <ModalListItem key={bullet} title={head} text={rest.join(' – ') || undefined} />;
+              if (!rest.length) {
+                return (
+                  <ModalListItem key={bullet} title={bullet} plain />
+                );
+              }
+              return <ModalListItem key={bullet} title={head} text={rest.join(' – ')} />;
             })}
           </ModalList>
         )}
+
         {links.length > 0 && (
           <div className={styles.confirmLinks}>
             {links.map((link) => (
               <Button key={link.href + link.text} variant="secondary" size="sm" onClick={() => leave(link)}>
                 {link.text.replace(/\s*→$/, '')}
-                <UiIcon name="chevronRight" size={12} />
+                <UiIcon name="chevronRight" size="xs-minus" />
               </Button>
             ))}
           </div>
@@ -390,11 +423,12 @@ export function showConfirm(
   bullets?: string[],
   confirmVariant: ConfirmVariant = 'accent',
   extra: ConfirmExtra | ConfirmExtra[] = [],
+  description?: string,
 ): Promise<boolean> {
-  return mountConfirm({ title, message, confirmText, cancelText, bullets, confirmVariant, extras: [extra].flat() });
+  return mountConfirm({ title, message, confirmText, cancelText, bullets, confirmVariant, extras: [extra].flat(), description });
 }
 
 /** Destructive confirmation that only unlocks once the user typed `phrase` exactly (`message` names it); resolves true on confirm. */
-export function showTypedConfirm({ title, message, phrase, confirmText }: { title: string; message: string; phrase: string; confirmText: string }): Promise<boolean> {
-  return mountConfirm({ title, message, confirmText, cancelText: 'Abbrechen', confirmVariant: 'dangerSolid', extras: [], phrase });
+export function showTypedConfirm({ title, message, phrase, confirmText, bullets }: { title: string; message: string; phrase: string; confirmText: string; bullets?: string[] }): Promise<boolean> {
+  return mountConfirm({ title, message, bullets, confirmText, cancelText: 'Abbrechen', confirmVariant: 'dangerSolid', extras: [], phrase });
 }

@@ -79,6 +79,7 @@ async function typeInto(el: HTMLInputElement | HTMLTextAreaElement, value: strin
 beforeEach(async () => {
   Object.values(mocks.nav).forEach((fn) => fn.mockReset());
   Object.values(mocks.api).forEach((fn) => fn.mockReset());
+  mocks.api.post.mockResolvedValue({});
   mocks.showConfirm.mockReset();
   mocks.showConfirm.mockResolvedValue(true);
   mocks.updateAd.mockReset();
@@ -87,6 +88,7 @@ beforeEach(async () => {
   mocks.duplicateAd.mockResolvedValue({ file: 'ads/b/ad.yaml' });
   mocks.api.get.mockImplementation(async (url: string) => {
     if (url.startsWith('/api/system/locations')) return { locations: [{ name: 'Berlin' }] };
+    if (url === '/api/data/quota/current') return null;
     if (!url.startsWith('/api/images/list')) return {};
     const file = decodeURIComponent(new URL(url, 'http://x').searchParams.get('file') ?? '');
     return { images: ADS[file]?.images ?? [] };

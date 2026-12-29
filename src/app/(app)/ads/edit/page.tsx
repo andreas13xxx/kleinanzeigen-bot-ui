@@ -143,10 +143,10 @@ export default function EditAdPage() {
   if (isError || !ad) {
     return (
       <EmptyState
-        icon={<UiIcon name="alertCircle" size={48} strokeWidth={1.5} />}
+        icon={<UiIcon name="alertCircle" size="4xl" strokeWidth={1.5} />}
         title="Anzeige nicht gefunden"
         message="Die Anzeigendatei konnte nicht geladen werden oder existiert nicht mehr."
-        action={<Button onClick={() => router.push('/ads')}>Zurück zur Übersicht</Button>}
+        action={<Button href="/ads">Zurück zur Übersicht</Button>}
       />
     );
   }
@@ -206,6 +206,7 @@ export default function EditAdPage() {
     <>
       <AdForm
         key={file}
+        showQueueBadge
         defaultValues={defaults}
         legacyShippingCosts={ad.shipping_costs ?? null}
         configDefaults={configData?.ad_defaults ?? {}}

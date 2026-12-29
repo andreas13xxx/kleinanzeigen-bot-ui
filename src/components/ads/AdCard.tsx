@@ -1,13 +1,13 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTransitionRouter as useRouter } from '@/hooks/useTransitionRouter';
 import { useAdStats } from '@/hooks/useAdStats';
 import { useAdMenuBuilder } from '@/hooks/useAdMenuBuilder';
-import { Badge, Button, DropdownMenu, PriceTag, SelectCheck, Thumb, UiIcon } from '@/components/ui';
+import { Badge, Button, DropdownMenu, MetaChip, PriceTag, SelectCheck, Thumb, UiIcon } from '@/components/ui';
 import { useCategoryName, unknownCategoryTitle } from '@/hooks/useCategories';
 import type { AdListItem } from '@/types/ad';
-import { isExpired, isExpiringSoon, isReserved, getExpiryDaysLeft, getExpiryDate, formatExpiry, expiryTitle, getStatusLabel, getStatusVariant, catalogSecondaryLabel, statusTitle, statsFor, SHIPPING_REVIEW_LABEL, shippingReviewHint } from '@/lib/ads/status';
+import { isExpired, isExpiringSoon, isReserved, getExpiryDaysLeft, getExpiryDate, formatExpiry, expiryTitle, getStatusLabel, getStatusVariant, statusBadgeText, catalogSecondaryLabel, statusTitle, statsFor, SHIPPING_REVIEW_LABEL, shippingReviewHint } from '@/lib/ads/status';
 import { adPriceDisplay } from '@/lib/ads/price-display';
 import { AprBadge } from './AprBadge';
 import { KaDraftBadge } from './KaDraftBadge';
@@ -40,6 +40,7 @@ function formatPrice(ad: AdListItem): React.ReactNode {
 export function AdCard({ ad, selected = false, onSelect, selectMode = false, style, order }: AdCardProps) {
   const router = useRouter();
   const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number; maxHeight?: number } | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const { data: statsData } = useAdStats();
   const saveData = useSaveData();
@@ -111,6 +112,7 @@ export function AdCard({ ad, selected = false, onSelect, selectMode = false, sty
       {/* Dropdown rendered via portal to escape overflow:hidden */}
       {menuPos && (
         <DropdownMenu
+          anchorRef={menuBtnRef}
           pos={menuPos}
           onClose={() => setMenuPos(null)}
           items={buildMenuItems(ad)}
@@ -121,7 +123,7 @@ export function AdCard({ ad, selected = false, onSelect, selectMode = false, sty
       <Thumb variant="card" {...thumbProps} alt={ad.title || ''} className={styles.cardImage} imgClassName={styles.cardImageImg}>
         {ad.images > 0 && (
           <span className={styles.cardImageCount}>
-            <UiIcon name="image" size={10} strokeWidth={2} />
+            <UiIcon name="image" size="2xs" strokeWidth={2} />
             {ad.images}
           </span>
         )}
@@ -138,7 +140,7 @@ export function AdCard({ ad, selected = false, onSelect, selectMode = false, sty
         )}
 
         <div className={styles.cardStatusWrap}>
-          <Badge dot opaque variant={statusVariant} title={statusTitle(ad, statusText, adStats)}>{statusText}</Badge>
+          <Badge dot opaque variant={statusVariant} title={statusTitle(ad, statusText, adStats)}>{statusBadgeText(ad, statusText)}</Badge>
           {catalogLabel && <Badge dot opaque variant={getStatusVariant(catalogLabel)} title={statusTitle(ad, catalogLabel, adStats)}>{catalogLabel}</Badge>}
           {shippingHint && <Badge opaque variant="warning" title={shippingHint}>{SHIPPING_REVIEW_LABEL}</Badge>}
           {ad.ka_draft && <KaDraftBadge opaque mark={ad.ka_draft} />}
@@ -174,48 +176,34 @@ export function AdCard({ ad, selected = false, onSelect, selectMode = false, sty
           <span className={styles.cardInfoChips}>
             {adStats && (
               <>
-                <span className={styles.cardInfoChip} title="Aufrufe">
-                  <UiIcon name="eye" size={12} strokeWidth={2} />
-                  {adStats.views}
-                </span>
-                <span className={styles.cardInfoChip} title="Merker">
-                  <UiIcon name="heart" size={12} strokeWidth={2} />
-                  {adStats.watchlist}
-                </span>
+                <MetaChip icon="eye" title="Aufrufe">{adStats.views}</MetaChip>
+                <MetaChip icon="heart" title="Merker">{adStats.watchlist}</MetaChip>
               </>
             )}
             {ad.shipping_type === 'SHIPPING' && (
-              <span className={styles.cardInfoChip} title="Versand">
-                <UiIcon name="packageSmall" size={12} strokeWidth={2} />
-                Versand {shippingSizeLabel(ad)}
-              </span>
+              <MetaChip icon="packageSmall" title="Versand">Versand {shippingSizeLabel(ad)}</MetaChip>
             )}
             {ad.shipping_type === 'PICKUP' && (
-              <span className={styles.cardInfoChip} title="Nur Abholung">
-                <UiIcon name="pin" size={12} strokeWidth={2} />
-                Abholung
-              </span>
+              <MetaChip icon="pin" title="Nur Abholung">Abholung</MetaChip>
             )}
             {/* Expiring: countdown instead of the end date (the badge already says „Abgelaufen“ once past) */}
             {expiring && !expired && ad.created_on ? (
-              <span className={`${styles.cardInfoChip} ${styles.cardExpiry}`} title={`${expiresTitle} ${expiresDisplay ?? ''}`.trim()}>
+              <MetaChip className={styles.cardExpiry} title={`${expiresTitle} ${expiresDisplay ?? ''}`.trim()}>
                 Noch {getExpiryDaysLeft(ad, adStats)} Tag{getExpiryDaysLeft(ad, adStats) !== 1 ? 'e' : ''} bis Ablauf
-              </span>
+              </MetaChip>
             ) : expiresDisplay && (
-              <span className={styles.cardInfoChip} title={expiresTitle}>
-                <UiIcon name="calendarOff" size={11} strokeWidth={2} />
-                {expiresDisplay}
-              </span>
+              <MetaChip icon="calendarOff" title={expiresTitle}>{expiresDisplay}</MetaChip>
             )}
           </span>
           <Button
+            ref={menuBtnRef}
             variant="ghost"
             size="iconSm"
             onClick={handleMenuClick}
             title="Aktionen"
             aria-label="Aktionen"
           >
-            <UiIcon name="more" size={14} />
+            <UiIcon name="more" size="xs" />
           </Button>
         </div>
       </div>

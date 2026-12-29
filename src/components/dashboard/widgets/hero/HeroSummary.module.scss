@@ -1,0 +1,233 @@
+@use '../../../../styles/mixins' as *;
+
+// Sales value card of the dashboard (card shell, big value, 4 live counts).
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-6);
+  @include box-surface(var(--radius-card-lg));
+  box-shadow: var(--shadow-card-rest);
+}
+
+// Inside the live preview of the widget library: the box around it is the frame.
+.flush {
+  @include card-flush;
+}
+
+// No ads yet: the value and the figures are drawn from sample data, grey and faint (the message sits over the card)
+.hero[data-sample] {
+  .main,
+  .metrics,
+  .notes {
+    @include sample-faint;
+  }
+}
+
+.top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.eyebrow {
+  @include text-caption(muted, bold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
+.main {
+  position: relative;
+}
+
+.value {
+  @include text-role(display, primary, extrabold);
+  margin: 0;
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+}
+
+.desc {
+  @include text-note(secondary, medium);
+  margin: var(--space-2) 0 0;
+  max-width: var(--size-448);
+  line-height: var(--leading-loose);
+}
+
+.metrics {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--border-color);
+
+  // Narrow cell: the four figures as 2 × 2
+  @include cell-narrow(550px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+// One grid cell: the figure (link or plain) with its (i) beside it
+.metricCell {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.metric {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-3);
+  @include box-surface(var(--radius-2xl), var(--bg-field));
+  color: inherit;
+  text-decoration: none;
+}
+
+.metricLink {
+  transition: border-color var(--transition-fast);
+
+  @media (hover: hover) {
+    &:hover {
+      border-color: var(--border-color-hover);
+    }
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-accent);
+  }
+}
+
+.metricValue {
+  @include text-role(3xl, primary, bold);
+  line-height: var(--leading-tight);
+}
+
+.metricLabel {
+  @include text-caption(secondary, semibold);
+  margin-top: auto;
+  padding-top: var(--space-2);
+  letter-spacing: var(--tracking-tight);
+  text-transform: uppercase;
+}
+
+// Where the number comes from: (i) in the top right corner of the cell
+.metricInfo {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: flex;
+  color: var(--text-muted);
+}
+
+.notes {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  @include text-caption(muted);
+  overflow-wrap: anywhere;
+}
+
+// Small: the value right under the label, the listed price as its own smaller line, the two linked figures at the
+// bottom of the card; in a narrow cell the figures stack.
+.sizeS {
+  justify-content: flex-start;
+  padding: var(--space-6) var(--space-5);
+}
+
+.valueS {
+  font-size: var(--font-size-4xl);
+}
+
+.metricsS {
+  grid-template-columns: repeat(auto-fit, minmax(var(--size-120), 1fr));
+  margin-top: auto;
+}
+
+.listedLine {
+  @include text-note(muted, medium);
+  margin: var(--space-1) 0 0;
+}
+
+.listedPrice {
+  @include price-past;
+}
+
+.valueLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+
+// Large: value, text and price lines on the left, the four figures bigger in one row on the right; in a narrow cell
+// everything stacks, the figures below the value.
+.sizeL {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-areas:
+    'top top'
+    'main metrics'
+    'notes notes';
+  align-items: center;
+  padding: var(--space-8);
+  gap: var(--space-6) var(--space-8);
+
+  @include cell-narrow(820px) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'top'
+      'main'
+      'metrics'
+      'notes';
+    padding: var(--space-6);
+  }
+}
+
+.topL {
+  grid-area: top;
+  margin-bottom: 0;
+}
+
+.mainL {
+  grid-area: main;
+}
+
+.metricsL {
+  grid-area: metrics;
+  gap: var(--space-4);
+  padding-top: 0;
+  border-top: 0;
+}
+
+.metricL {
+  padding: var(--space-4);
+}
+
+.metricValueL {
+  font-size: var(--font-size-4xl);
+}
+
+.notesL {
+  grid-area: notes;
+}
+
+.extra {
+  @include text-note(secondary, medium);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+}

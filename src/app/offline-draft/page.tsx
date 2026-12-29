@@ -252,7 +252,7 @@ export default function OfflineDraftPage() {
       <div className={styles.card}>
         <header className={styles.header}>
           <h1 className={styles.title}>Offline-Entwurf</h1>
-          {/* Full page load, not a client route: this page lives outside the app shell (served by the worker). */}
+          {/* eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full page load: this page lives outside the app shell (served by the worker) */}
           <Button variant="primary" size="sm" onClick={() => window.location.assign('/ads')}>Zur App</Button>
         </header>
 
@@ -313,7 +313,7 @@ export default function OfflineDraftPage() {
                           {`${draft.images.length} ${draft.images.length === 1 ? 'Foto' : 'Fotos'} · ${formatDayMonthTime(draft.createdAt)} · ${stateLabel(draft)}`}
                         </span>
                       </div>
-                      <Button variant="ghost" size="iconSm" className={styles.savedRemove} onClick={() => { void remove(draft); }} aria-label={`Entwurf „${draft.title || 'Ohne Titel'}“ löschen`}><UiIcon name="close" size={18} /></Button>
+                      <Button variant="ghost" size="iconSm" className={styles.savedRemove} onClick={() => { void remove(draft); }} aria-label={`Entwurf „${draft.title || 'Ohne Titel'}“ löschen`}><UiIcon name="close" size="md" /></Button>
                     </li>
                   ))}
                 </ul>

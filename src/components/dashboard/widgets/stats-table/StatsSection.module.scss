@@ -1,0 +1,247 @@
+@use '../../../../styles/mixins' as *;
+
+// Search field in the card head.
+.search {
+  width: var(--size-220);
+  max-width: 100%;
+}
+
+// Below L: the search sits above the rows at full width, so the card head keeps the title readable.
+.searchBlock {
+  width: 100%;
+  margin-bottom: var(--space-3);
+}
+
+/* Column widths fit the 13px cells and the uppercase heads; the table scrolls inside its card below that */
+.table {
+  min-width: 1984px;
+  table-layout: fixed;
+}
+
+.colTitle  { width: auto; }
+.colStatus { width: 112px; }
+.colNum    { width: 124px; }
+.colDate   { width: 124px; }
+
+// Expanded history section
+.historyExpandRow {
+  background: var(--bg-tertiary);
+}
+
+.historyExpandCell {
+  padding: var(--space-2) 0 var(--space-3);
+}
+
+.historyScroll {
+  max-height: var(--size-240);
+  overflow-y: auto;
+  // The round table above the day list has none to scroll: both keep the same width
+  scrollbar-gutter: stable;
+}
+
+.historyFull {
+  max-height: none;
+}
+
+.historyTable {
+  width: 100%;
+  table-layout: fixed;
+
+  th,
+  td {
+    padding-inline: var(--space-2);
+  }
+
+  // The figure columns: one width in both tables, set on the head cells (fixed layout)
+  th:not(:first-child) {
+    width: var(--size-104);
+  }
+
+  // A long first cell (round period) wraps, even inside a date
+  th:first-child,
+  td:first-child {
+    overflow-wrap: anywhere;
+  }
+}
+
+.dualShort {
+  display: none;
+}
+
+// The opened row's content is as wide as the visible part of the sideways scrolling ad table (`--detail-width`, set
+// from the scroll container) and stays at its left edge when the table scrolls.
+.detailPanel {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: var(--detail-width, 100%);
+  max-width: 100%;
+}
+
+.repostNarrow {
+  display: none;
+}
+
+// A narrow widget cell shows the short separator text and tightens the cell padding so the four columns fit (the
+// first column wraps).
+@include cell-narrow(600px) {
+  .historyTable th:not(:first-child) {
+    width: var(--size-64);
+  }
+
+  .dualLong {
+    display: none;
+  }
+
+  .dualShort {
+    display: inline;
+  }
+
+  .repostWide {
+    display: none;
+  }
+
+  .repostNarrow {
+    display: inline;
+  }
+}
+
+// The day an ad was published again: its counters start at 0 after this line.
+.repostRow {
+  background: var(--yellow-muted);
+  color: var(--text-secondary);
+}
+
+.repostText {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.repostIcon {
+  flex: 0 0 auto;
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.noData {
+  @include text-caption(muted);
+  padding: var(--space-3) 0;
+}
+
+// Five columns: the table sizes to its content instead of the fixed 900 px layout.
+.sizeM {
+  table-layout: auto;
+  min-width: max-content;
+}
+
+// Small size: one line per ad (status dot, title, views).
+.compactList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compactItem {
+  border-bottom: var(--border-width) solid var(--border-color);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.compactRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) 0;
+  font: inherit;
+  color: var(--text-primary);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+
+  // Phones: list-row height (44px touch target)
+  @media (max-width: 560px) {
+    min-height: var(--hit-area);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-accent);
+  }
+}
+
+.statusDot {
+  flex: 0 0 auto;
+  width: var(--dot-size-sm);
+  height: var(--dot-size-sm);
+  border-radius: var(--radius-circle);
+  background: var(--text-warning);
+
+  &[data-tone='success'] {
+    background: var(--text-success);
+  }
+
+  &[data-tone='muted'] {
+    background: var(--text-muted);
+  }
+
+  &[data-tone='danger'] {
+    background: var(--text-danger);
+  }
+}
+
+.compactTitle {
+  @include truncate;
+
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: var(--font-semibold);
+}
+
+.compactHistory {
+  padding-bottom: var(--space-2);
+}
+
+// Figures beside the title: watchlist and messages come with an icon, the views stay a bare number in the small list.
+.compactMetric {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.compactMetricIcon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+// Large list: rows in two columns (one in a narrow cell); an opened row takes the full width for its history.
+.listTwoColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-6);
+
+  @include cell-narrow(560px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// The opened row's background reaches a little past the list edge, so its text stays aligned with the other rows.
+.compactItemOpen {
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-md);
+}
+
+.compactItemSpan {
+  grid-column: 1 / -1;
+}

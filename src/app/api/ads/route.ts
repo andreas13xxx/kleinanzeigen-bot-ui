@@ -8,7 +8,9 @@ import { resolveDownloadDir, archiveInactiveAdFolders, mergeDraftPairs } from '@
 import { toNFC } from '@/lib/images/normalize';
 import { getTemplatesDir } from '@/lib/yaml/templates';
 import { loadCatAttrsData, translateAttrValues } from '@/lib/ads/normalize-attributes';
+import { completeAdCategory } from '@/lib/ads/category-completion';
 import { buildAdList } from '@/lib/ads/ad-list';
+import { markQueued } from '@/lib/publish-throttle/mark-queued';
 import { copyAppDraftImages, findAppDraft, retireAppDraft } from '@/lib/ads/app-drafts';
 import { adSlug } from '@/lib/ads/slug';
 import path from 'path';
@@ -27,10 +29,11 @@ export async function GET(request: NextRequest) {
     const ws = user.workspace;
     if (!backfilledWorkspaces.has(ws)) {
       backfilledWorkspaces.add(ws);
-      archiveInactiveAdFolders(ws);
+      await archiveInactiveAdFolders(ws);
     }
-    mergeDraftPairs(ws);
+    await mergeDraftPairs(ws);
     const { ads, legacyNotes } = buildAdList(ws, { migrate: true });
+    markQueued(ws, ads);
     const items = ads.map((a) => a.item);
     return NextResponse.json({ ads: items, total: items.length, legacy_notes: legacyNotes });
   } catch (error) {
@@ -145,10 +148,11 @@ export async function POST(request: NextRequest) {
     // legacy ads). New/edited ads strip it (migration to shipping_options).
     if (ad.shipping_costs != null) data.shipping_costs = ad.shipping_costs;
     if (ad.shipping_options && ad.shipping_options.length > 0) data.shipping_options = ad.shipping_options;
-    if (ad.republication_interval !== undefined) {
+    if (ad.republication_interval != null) {
       data.republication_interval = ad.republication_interval;
     }
 
+    completeAdCategory(data, loadCatAttrsData());
     fitAdToCategory(data, loadCatAttrsData());
     await writeAd(filePath, data);
 

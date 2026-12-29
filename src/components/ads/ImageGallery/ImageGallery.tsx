@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api/client';
-import { Button, ImagePreview, Spinner, UiIcon, useToast } from '@/components/ui';
+import { Button, FieldLabel, ImagePreview, Spinner, UiIcon, useToast } from '@/components/ui';
 import { CameraModal } from '@/components/ads/CameraModal/CameraModal';
 import { cameraSupported } from '@/hooks/useCamera';
 import { adImageCapMessage, filterImageCandidates } from '@/lib/images/formats';
@@ -13,6 +13,7 @@ import { thumbUrl } from '@/lib/images/thumb-url';
 import { GALLERY_TILE_DRAG_TYPE, getDropIntent } from './dropIntent';
 import { ImageGalleryTile, type TileDragHandlers } from './ImageGalleryTile';
 import { useTouchReorder } from '@/hooks/useTouchReorder';
+import { moveItem } from '@/lib/array-move';
 
 interface ImageGalleryProps {
   images: string[];
@@ -331,10 +332,7 @@ export function ImageGallery({ images, adFile, isEdit = false, initialFiles, pen
   const moveImage = useCallback((from: number, to: number) => {
     const current = imagesRef.current;
     if (from === to || from < 0 || to < 0 || from >= current.length || to >= current.length) return;
-    const next = [...current];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
-    updateImages(next);
+    updateImages(moveItem(current, from, to));
     setAnnouncement(`Bild ${from + 1} ist jetzt an Position ${to + 1}`);
   }, [updateImages]);
 
@@ -383,7 +381,7 @@ export function ImageGallery({ images, adFile, isEdit = false, initialFiles, pen
 
   return (
     <div className={styles.gallery} ref={galleryRef}>
-      <label className="formLabel">Bilder</label>
+      <FieldLabel>Bilder</FieldLabel>
       <div
         className={styles.grid}
         ref={touchReorder.gridRef}
@@ -419,7 +417,7 @@ export function ImageGallery({ images, adFile, isEdit = false, initialFiles, pen
           onDrop={handleUploadDrop}
         >
           <div className={styles.uploadIcon}>
-            {preparing || uploading ? <Spinner size="sm" /> : <UiIcon name="plus" size={28} />}
+            {preparing || uploading ? <Spinner size="sm" /> : <UiIcon name="plus" size="2xl" />}
           </div>
           <div className={styles.uploadText} aria-live="polite">
             {preparing

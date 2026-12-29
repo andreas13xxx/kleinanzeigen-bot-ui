@@ -35,6 +35,8 @@ export default function SetupPage() {
       .catch(() => {});
   }, [router]);
   const [error, setError] = useState<string | null>(null);
+  // Validation hints sit under their field (the Input error style); `error` stays for API failures of the last step.
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<'username' | 'password' | 'contact_name', string>>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState<SetupFormData>({
     username: '',
@@ -49,26 +51,36 @@ export default function SetupPage() {
     setFormData((prev) => ({ ...prev, [field]: value }));
   }, []);
 
-  const handleNext = useCallback(async () => {
-    setError(null);
+  const clearFieldError = useCallback((field: 'username' | 'password' | 'contact_name') => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  }, []);
 
-    if (step === 1) {
-      if (!formData.username || !formData.password) {
-        setError('Bitte E-Mail und Passwort eingeben');
-        return;
-      }
-      if (formData.password.length < 8) {
-        setError('Passwort muss mindestens 8 Zeichen lang sein');
-        return;
-      }
-    }
+   const handleNext = useCallback(async () => {
+     setError(null);
+    setFieldErrors({});
+ 
+     if (step === 1) {
+       if (!formData.username || !formData.password) {
+        setFieldErrors({
+          username: formData.username ? undefined : 'Bitte E-Mail-Adresse eingeben',
+          password: formData.password ? undefined : 'Bitte Passwort eingeben',
+        });
+         return;
+       }
+       if (formData.password.length < 8) {
+        setFieldErrors({ password: 'Passwort muss mindestens 8 Zeichen lang sein' });
+         return;
+       }
+     }
+ 
+     if (step === 2) {
+       if (!formData.contact_name.trim()) {
+        setFieldErrors({ contact_name: 'Bitte gib deinen Namen ein' });
+         return;
+       }
+     }
 
-    if (step === 2) {
-      if (!formData.contact_name.trim()) {
-        setError('Bitte gib deinen Namen ein');
-        return;
-      }
-    }
+
 
     if (step === 3) {
       // Submit setup
@@ -119,7 +131,8 @@ export default function SetupPage() {
                     type="email"
                     placeholder="deine@email.de"
                     value={formData.username}
-                    onChange={(e) => updateField('username', e.target.value)}
+                    error={fieldErrors.username}
+                    onChange={(e) => { updateField('username', e.target.value); clearFieldError('username'); }}
                     required
                   />
                   <Input
@@ -127,7 +140,8 @@ export default function SetupPage() {
                     type="password"
                     placeholder="Dein Kleinanzeigen-Passwort"
                     value={formData.password}
-                    onChange={(e) => updateField('password', e.target.value)}
+                    error={fieldErrors.password}
+                    onChange={(e) => { updateField('password', e.target.value); clearFieldError('password'); }}
                     required
                   />
                 </>
@@ -143,7 +157,8 @@ export default function SetupPage() {
                     label="Name"
                     placeholder="Dein Name"
                     value={formData.contact_name}
-                    onChange={(e) => updateField('contact_name', e.target.value)}
+                    error={fieldErrors.contact_name}
+                    onChange={(e) => { updateField('contact_name', e.target.value); clearFieldError('contact_name'); }}
                     required
                   />
                   <PlzLocationPicker
@@ -241,7 +256,7 @@ function StepIndicator({ current, total }: { current: number; total: number }) {
             }`}
           >
             {i < current ? (
-              <UiIcon name="tick" size={14} strokeWidth={2.5} />
+              <UiIcon name="tick" size="xs" strokeWidth={2.5} />
             ) : (
               i + 1
             )}
@@ -274,7 +289,7 @@ function DoneStep({ router, toast, hasAiKey }: DoneStepProps) {
     <>
     <div className={styles.setupWizardBody}>
       <div className={styles.setupWizardSuccess}>
-        <UiIcon name="checkCircle" size={48} stroke="var(--green)" />
+        <UiIcon name="checkCircle" size="4xl" stroke="var(--green)" />
       </div>
       <h2 className={styles.setupWizardTitle}>Einrichtung abgeschlossen!</h2>
       <p className={styles.setupWizardDesc}>
@@ -284,7 +299,7 @@ function DoneStep({ router, toast, hasAiKey }: DoneStepProps) {
       <ChoiceList>
         {hasAiKey && (
           <ChoiceItem
-            icon={<UiIcon name="boltPath" size={24} />}
+            icon={<UiIcon name="boltPath" size="xl" />}
             title="Mit KI erstellen"
             description="Erstelle deine erste Anzeige mit KI-Unterstützung"
             onClick={() => router.push('/ads/ai')}
@@ -292,14 +307,14 @@ function DoneStep({ router, toast, hasAiKey }: DoneStepProps) {
         )}
 
         <ChoiceItem
-          icon={<UiIcon name="downloadPaths" size={24} />}
+          icon={<UiIcon name="downloadPaths" size="xl" />}
           title="Anzeigen herunterladen"
           description="Importiere deine bestehenden Kleinanzeigen"
           onClick={handleDownload}
         />
 
         <ChoiceItem
-          icon={<UiIcon name="edit" size={24} />}
+          icon={<UiIcon name="edit" size="xl" />}
           title="Manuell erstellen"
           description="Erstelle eine Anzeige mit dem Formular"
           onClick={() => router.push('/ads/new')}

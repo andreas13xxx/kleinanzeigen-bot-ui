@@ -1,61 +1,62 @@
-import fs from 'fs';
-import path from 'path';
-import type { StatsFile, AdStatsEntry, AdStatsHistoryEntry } from '@/types/stats';
-import { fetchKaAds, type KaAdsResult, type KaManageAd } from '@/lib/ka/management-api';
+import type { AdStatsEntry, AdStatsRecord, PriceSuggestion, StatsFile, StatsQuota } from '@/types/stats';
+import { fetchKaAds, loadSessionUserId, type KaAdsResult, type KaManageAd } from '@/lib/ka/management-api';
+import { ACCOUNT_CHANGED_PROMPT } from '@/lib/ka/account-prompt';
 import { KA_ORIGINS } from '@/lib/browser/cookies';
+import { recordSync, updateStatsCurrent } from '@/lib/store/ad-stats';
+import type { CurrentDoc, DayEntry } from '@/lib/store/ad-stats-dataset';
+import { dataset } from '@/lib/store/dataset';
+import type { PriceDay, QuotaDay } from '@/lib/store/history-datasets';
+import { recordQuota } from '@/lib/store/history';
+import { checkKaAccount } from '@/lib/store/ka-account';
+import { RECENT_HISTORY } from '@/lib/store/recent-history';
+import { adHistory, recentHistory } from '@/lib/store/views/ad-stats';
 
-const STATS_FILE = '.ad-stats.json';
+/** Recorded days per ad the quick activity checks (`views_delta_1d`, `activity_last_7d`) look at. */
+const RECENT_DAYS = 8;
 
-function toHistoryEntry(entry: AdStatsEntry): AdStatsHistoryEntry {
-  return {
-    views: entry.views,
-    watchlist: entry.watchlist,
-    replies: entry.replies,
-    state: entry.state,
-    expires_at: entry.expires_at,
-  };
+/** Told after a sync stored new quota numbers. Loaded on demand: the push modules reach back into the stats and bot modules (import cycle). */
+function warnAboutQuota(workspace: string): void {
+  void import('@/lib/push/quota-warning').then((m) => m.checkQuotaWarning(workspace)).catch(() => {});
 }
 
-function migrateHistoryEntry(e: Record<string, unknown>): AdStatsHistoryEntry {
-  return {
-    views: (e.views as number) ?? 0,
-    watchlist: (e.watchlist as number) ?? 0,
-    replies: (e.replies as number) ?? 0,
-    state: (e.state as string) ?? 'unknown',
-    expires_at: (e.expires_at as string | null) ?? null,
-  };
+/** The stats file as the readers know it, built once per stored state of a workspace. */
+interface LoadedStats {
+  quota: StatsQuota | null;
+  prices: Record<string, PriceSuggestion> | null;
+  file: StatsFile;
 }
 
+const loaded = new WeakMap<CurrentDoc, LoadedStats>();
+
+/**
+ * Current state of every online ad plus the quota, in the shape the readers of the former stats file expect. The
+ * per-ad `history` is not stored in the record: it reads the month files when it is first asked for.
+ */
 export function loadStats(workspace: string): StatsFile {
-  const filePath = path.join(workspace, STATS_FILE);
-  try {
-    const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
-    const ads = raw.ads as Record<string, { current: Record<string, unknown>; history: unknown }>;
+  const cur = dataset<CurrentDoc, DayEntry>('ad-stats', workspace).read();
+  const quota = dataset<StatsQuota, QuotaDay>('quota', workspace).read();
+  const prices = dataset<Record<string, PriceSuggestion>, PriceDay>('price-suggestions', workspace).read();
+  if (!cur) return { last_updated: '', ads: {}, ...(quota ? { quota } : {}) };
+  const known = loaded.get(cur);
+  if (known && known.quota === quota && known.prices === prices) return known.file;
 
-    for (const record of Object.values(ads)) {
-      // Migrate array → date-keyed object
-      if (Array.isArray(record.history)) {
-        const migrated: Record<string, AdStatsHistoryEntry> = {};
-        for (const e of record.history as Array<Record<string, unknown>>) {
-          const dateKey = ((e.at as string) ?? '').split('T')[0] || new Date().toISOString().split('T')[0];
-          migrated[dateKey] = migrateHistoryEntry(e);
-        }
-        record.history = migrated;
-      }
-    }
-
-    return raw as unknown as StatsFile;
-  } catch {
-    return { last_updated: '', ads: {} };
+  let all: ReturnType<typeof adHistory> | null = null;
+  let recent: ReturnType<typeof recentHistory> | null = null;
+  const online = Object.entries(cur.ads).filter(([, ad]) => !ad.deleted_at && ad.current);
+  const ads: Record<string, AdStatsRecord> = {};
+  for (const [id, ad] of online) {
+    const suggestion = prices?.[id];
+    const record = { current: ad.current, ...(suggestion ? { price_suggestion: suggestion } : {}) } as AdStatsRecord;
+    Object.defineProperty(record, 'history', { configurable: true, get: () => (all ??= adHistory(workspace)).get(id) ?? {} });
+    Object.defineProperty(record, RECENT_HISTORY, {
+      configurable: true,
+      get: () => (recent ??= recentHistory(workspace, online.map(([key]) => key), RECENT_DAYS)).get(id) ?? {},
+    });
+    ads[id] = record;
   }
-}
-
-function saveStats(workspace: string, stats: StatsFile): void {
-  // tmp + rename: a bot job and an on-demand sync may both write, a reader never sees half a file.
-  const target = path.join(workspace, STATS_FILE);
-  const temp = `${target}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(stats), 'utf-8');
-  fs.renameSync(temp, target);
+  const file: StatsFile = { last_updated: cur.last_updated, schema_version: 1, ads, ...(quota ? { quota } : {}) };
+  loaded.set(cur, { quota, prices, file });
+  return file;
 }
 
 /** IDs of ads reserved on KA (state "paused") per the last stats sync of this workspace. */
@@ -68,28 +69,17 @@ export function loadReservedIds(workspace: string): Set<number> {
 }
 
 /** Overwrite the current KA state of known ads (e.g. right after the bot confirmed a reserve). */
-export function setStatsStates(workspace: string, states: Map<number, string>): void {
-  const stats = loadStats(workspace);
-  let changed = false;
-  for (const [id, state] of states) {
-    const record = stats.ads[String(id)];
-    if (!record?.current || record.current.state === state) continue;
-    record.current.state = state;
-    changed = true;
-  }
-  if (changed) saveStats(workspace, stats);
-}
-
-/** Drop the entries of ads the bot just deleted: an empty KA list (everything deleted) never clears them otherwise. */
-export function removeStatsEntries(workspace: string, ids: number[]): void {
-  const stats = loadStats(workspace);
-  let changed = false;
-  for (const id of ids) {
-    if (!(String(id) in stats.ads)) continue;
-    delete stats.ads[String(id)];
-    changed = true;
-  }
-  if (changed) saveStats(workspace, stats);
+export async function setStatsStates(workspace: string, states: Map<number, string>): Promise<void> {
+  await updateStatsCurrent(workspace, (doc) => {
+    let changed = false;
+    for (const [id, state] of states) {
+      const ad = doc.ads[String(id)];
+      if (!ad?.current || ad.deleted_at || ad.current.state === state) continue;
+      ad.current.state = state;
+      changed = true;
+    }
+    return changed;
+  });
 }
 
 /** Absolute link to the ad on Kleinanzeigen from the management list's `seoUrl` (a path); null when it has none. */
@@ -98,7 +88,7 @@ function kaAdUrl(seoUrl: string | undefined): string | null {
 }
 
 // Exported for unit testing
-export function buildStatsEntry(ad: KaManageAd): AdStatsEntry {
+export function buildStatsEntry(ad: KaManageAd, kaOrder?: number): AdStatsEntry {
   return {
     views: ad.viewCount ?? 0,
     watchlist: ad.watchCount ?? 0,
@@ -109,48 +99,45 @@ export function buildStatsEntry(ad: KaManageAd): AdStatsEntry {
     // Title and link let the dashboard name online ads that have no local file (and spot a duplicate of a local ad).
     title: ad.title ?? '',
     url: kaAdUrl(ad.seoUrl),
+    ...(kaOrder !== undefined ? { ka_order: kaOrder } : {}),
   };
 }
 
+/** Keep the quota of a sync; a failed write is logged and never fails the sync. */
+async function storeQuota(workspace: string, quota: StatsQuota): Promise<void> {
+  try {
+    await recordQuota(workspace, quota);
+  } catch (err) {
+    console.warn(`[stats] quota not stored for ${workspace}:`, err instanceof Error ? err.message : err);
+  }
+}
+
 /**
- * Fetch ad stats from the KA management API and persist to {workspace}/.ad-stats.json.
+ * Fetch ad stats from the KA management API and store them in the workspace's `ad-stats` dataset.
  * Runs entirely via HTTP — no Chrome or CDP dependency. Stats change only on a complete list.
+ * A session of another Kleinanzeigen account than the stored history asks nothing and writes nothing.
  */
 export async function fetchAdStats(workspace: string, options: { browserPort?: number } = {}): Promise<KaAdsResult> {
+  if (await checkKaAccount(workspace, loadSessionUserId(workspace)) === 'account_changed') return { status: 'account_changed' };
   const result = await fetchKaAds(workspace, options);
   if (result.status !== 'ok') return result;
   // An empty list is more likely a hiccup than "every ad is gone": keep the known ad stats. The account usage
   // is its own number (deleted ads still count), so it is stored anyway.
   if (result.ads.length === 0) {
-    if (result.quota) saveStats(workspace, { ...loadStats(workspace), quota: result.quota });
+    if (result.quota) {
+      await storeQuota(workspace, result.quota);
+      warnAboutQuota(workspace);
+    }
     return result;
   }
-  const fetchedAds = result.ads;
-
-  const stats = loadStats(workspace);
-  const now = new Date().toISOString();
-  const dateKey = now.split('T')[0];
-  const apiIds = new Set(fetchedAds.map(a => String(a.id)));
-
-  // Remove entries for ads no longer published on KA
-  for (const key of Object.keys(stats.ads)) {
-    if (!apiIds.has(key)) delete stats.ads[key];
-  }
-
-  for (const ad of fetchedAds) {
-    const key = String(ad.id);
-    const entry = buildStatsEntry(ad);
-    const existing = stats.ads[key];
-    stats.ads[key] = {
-      current: entry,
-      history: { ...(existing?.history ?? {}), [dateKey]: toHistoryEntry(entry) },
-    };
-  }
-
-  stats.last_updated = now;
+  // The array order is Kleinanzeigen's own listing order (most recently changed first) across pages.
+  await recordSync(workspace, result.ads.map((ad, i) => ({ id: ad.id, entry: buildStatsEntry(ad, i) })));
   // A response without a usage list keeps the last known one instead of dropping it.
-  if (result.quota) stats.quota = result.quota;
-  saveStats(workspace, stats);
+  if (result.quota) {
+    await storeQuota(workspace, result.quota);
+    // The numbers are stored: a device whose quota share was just reached is told (never blocks or fails the sync).
+    warnAboutQuota(workspace);
+  }
   return result;
 }
 
@@ -172,5 +159,7 @@ export function kaSyncMessage(result: KaAdsResult): string {
       return 'Status-Abgleich fehlgeschlagen: Kleinanzeigen nicht erreichbar';
     case 'deferred':
       return 'Status-Abgleich wartet: Ein Bot-Lauf nutzt gerade den Browser, ohne Browser lässt Kleinanzeigen keinen Abruf zu – wird nach dem Lauf nachgeholt';
+    case 'account_changed':
+      return `Status-Abgleich angehalten: ${ACCOUNT_CHANGED_PROMPT}`;
   }
 }

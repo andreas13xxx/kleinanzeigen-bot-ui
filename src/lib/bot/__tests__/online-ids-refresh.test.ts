@@ -1,9 +1,14 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import yaml from 'js-yaml';
-import { onJobCompleted } from '../hooks';
+// The fresh Kleinanzeigen state fetch is a network call: not under test here.
+vi.mock('@/lib/stats/sync-flight', () => ({
+  syncKaState: vi.fn(async () => ({ status: 'ok', ads: [] })),
+}));
+import { onJobCompleted, readLastDownloadAll } from '../hooks';
+import { setSetting } from '@/lib/store/settings';
 import { jobs } from '../jobs';
 import type { Job } from '@/types/bot';
 
@@ -17,16 +22,12 @@ function writeAd(workspace: string, id: number): void {
   fs.writeFileSync(file, yaml.dump({ id, title: `Ad ${id}`, category: 'misc', active: true }), 'utf-8');
 }
 
-function writeOnlineIds(workspace: string, ids: number[]): void {
-  fs.writeFileSync(
-    path.join(workspace, '.last_download_all.json'),
-    JSON.stringify({ timestamp: new Date().toISOString(), ids }),
-    'utf-8',
-  );
+async function writeOnlineIds(workspace: string, ids: number[]): Promise<void> {
+  await setSetting(workspace, 'download.lastAll', { timestamp: new Date().toISOString(), ids });
 }
 
 function readOnlineIds(workspace: string): number[] {
-  return JSON.parse(fs.readFileSync(path.join(workspace, '.last_download_all.json'), 'utf-8')).ids;
+  return readLastDownloadAll(workspace)?.ids ?? [];
 }
 
 function createJob(jobId: string, workspace: string, exitCode: number): void {
@@ -59,35 +60,35 @@ afterEach(() => {
 });
 
 describe('refreshOnlineIds after publish', () => {
-  it('adds republished IDs even if the job failed on a later ad', () => {
+  it('adds republished IDs even if the job failed on a later ad', async () => {
     // 100 = untouched, 201 = republished (was 101), 102 = the ad that made the job fail
-    writeOnlineIds(workspace, [100, 101, 102]);
+    await writeOnlineIds(workspace, [100, 101, 102]);
     writeAd(workspace, 100);
     writeAd(workspace, 201);
     writeAd(workspace, 102);
     createJob('job_partial', workspace, 1);
 
-    onJobCompleted('job_partial', COMMAND, workspace);
+    await onJobCompleted('job_partial', COMMAND, workspace);
 
     expect(readOnlineIds(workspace)).toContain(201);
   });
 
-  it('adds republished IDs after a successful job', () => {
-    writeOnlineIds(workspace, [100, 101]);
+  it('adds republished IDs after a successful job', async () => {
+    await writeOnlineIds(workspace, [100, 101]);
     writeAd(workspace, 100);
     writeAd(workspace, 201);
     createJob('job_ok', workspace, 0);
 
-    onJobCompleted('job_ok', COMMAND, workspace);
+    await onJobCompleted('job_ok', COMMAND, workspace);
 
     expect(readOnlineIds(workspace)).toEqual(expect.arrayContaining([100, 201]));
   });
 
-  it('does nothing for an unknown job', () => {
-    writeOnlineIds(workspace, [100]);
+  it('does nothing for an unknown job', async () => {
+    await writeOnlineIds(workspace, [100]);
     writeAd(workspace, 201);
 
-    onJobCompleted('job_missing', COMMAND, workspace);
+    await onJobCompleted('job_missing', COMMAND, workspace);
 
     expect(readOnlineIds(workspace)).toEqual([100]);
   });

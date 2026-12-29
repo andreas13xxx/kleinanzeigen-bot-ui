@@ -1,0 +1,127 @@
+@use '../../../../styles/mixins' as *;
+
+/* Fills the card's free height (at least the chart's minimum); the svg is drawn at exactly this size */
+.chartBox {
+  @include chart-box;
+
+  flex: 1;
+}
+
+.chart {
+  @include chart-svg;
+}
+
+.grid {
+  @include chart-grid;
+}
+
+.axis {
+  @include chart-axis;
+}
+
+.dot {
+  fill: var(--blue);
+  fill-opacity: var(--opacity-near);
+  /* Card-coloured halo: overlapping dots separate instead of melting into one blob */
+  stroke: var(--bg-elevated);
+  stroke-width: var(--border-width-thick);
+}
+
+.dotRed {
+  fill: var(--red);
+  fill-opacity: var(--opacity-near);
+  stroke: var(--bg-elevated);
+  stroke-width: var(--border-width-thick);
+}
+
+.coldLine {
+  stroke: var(--red);
+  stroke-width: var(--space-px);
+  stroke-dasharray: 4 4;
+  opacity: var(--opacity-strong);
+}
+
+
+.dotActive {
+  stroke: var(--text-primary);
+  stroke-width: var(--border-width-thick);
+  fill-opacity: 1;
+}
+
+/* Dot tooltip: right of the dot, left when there is no room, across the whole chart on a narrow one */
+.tipLayout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.tipLink {
+  color: var(--text-primary);
+  text-decoration: none;
+  min-width: 0;
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.tipTitle {
+  @include truncate;
+
+  display: block;
+  font-weight: var(--font-semibold);
+}
+
+.tipRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tipFlag {
+  color: var(--text-danger);
+}
+
+// Legend colours (ChartLegend)
+.toneRed {
+  --tone: var(--red);
+}
+
+.toneBlue {
+  --tone: var(--blue);
+}
+/* Small size: a figure above the chart, with the same gap the card head keeps above the tile */
+.figureRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tile-chart-gap);
+  height: 100%;
+  min-width: 0;
+}
+
+/* Large size: the chart takes about two thirds, the side list the rest; in a narrow cell they sit below */
+.wide {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-5);
+
+  @include cell-narrow(640px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.redList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.redTitle {
+  margin: 0;
+  @include text-title-sm;
+}

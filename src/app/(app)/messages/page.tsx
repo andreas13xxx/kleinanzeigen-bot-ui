@@ -7,7 +7,7 @@ import { useAiAvailable } from '@/hooks/useAiAvailable';
 import { useAuth } from '@/hooks/useAuth';
 import { aiKeyHint } from '@/lib/ai/key-hint';
 import { isResponderActive } from '@/lib/messaging/responderBadge';
-import { Spinner, EmptyState, Button, CloseButton, PageContainer, PageHeader, PageLoader, SearchField, Segmented, SegmentButton, UiIcon, useToast } from '@/components/ui';
+import { Spinner, EmptyState, Button, CloseButton, Notice, PageContainer, PageHeader, PageLoader, SearchField, Segmented, SegmentButton, UiIcon, useToast } from '@/components/ui';
 import { ConversationList } from '@/components/messages/ConversationList';
 import { ChatView } from '@/components/messages/ChatView';
 import { ResponderLimitActions, ResponderProtectionBanner, describePause } from '@/components/messages/ResponderProtectionBanner';
@@ -58,14 +58,11 @@ function MfaView() {
 
 function BrowserlessBanner({ botCommand }: { botCommand?: string | null }) {
   return (
-    <div className={styles.browserlessBanner}>
-      <UiIcon name="info" />
-      <span>
-        {botCommand
-          ? `Bot führt „${botCommand}" aus… Nachrichten werden weiter beantwortet.`
-          : 'Bot belegt den Browser. Nachrichten werden weiter beantwortet.'}
-      </span>
-    </div>
+    <Notice tone="info" compact className={styles.browserlessBanner}>
+      {botCommand
+        ? `Bot führt „${botCommand}" aus… Nachrichten werden weiter beantwortet.`
+        : 'Bot belegt den Browser. Nachrichten werden weiter beantwortet.'}
+    </Notice>
   );
 }
 
@@ -128,10 +125,10 @@ function LoginView({ failed = false, error, loginLoop }: LoginViewProps) {
 
   return (
     <div className={styles.statusCenter}>
-      <UiIcon name="chat" size={48} strokeWidth={1.5} className={styles.statusIcon} />
+      <UiIcon name="chat" size="4xl" strokeWidth={1.5} className={styles.statusIcon} />
       {title && <p className={styles.statusTitle}>{title}</p>}
       <p className={styles.statusText}>{text}</p>
-      {reason && <p className={styles.statusReason} role="status">{reason}</p>}
+      {reason && <Notice tone="warning" compact className={styles.statusReason}>{reason}</Notice>}
       {visibleLogin ? (
         <>
           {loginLoop === 'stuck' && (
@@ -175,17 +172,30 @@ function LoginView({ failed = false, error, loginLoop }: LoginViewProps) {
   );
 }
 
-function StatusView({ status, error, cancellable = false }: { status: string; error?: string; cancellable?: boolean }) {
+interface StatusHint {
+  /** Replaces the start text, e.g. the running bot command. */
+  title: string;
+  /** Muted line below it. */
+  detail: string;
+}
+
+function StatusView({ status, error, hint, cancellable = false }: { status: string; error?: string; hint?: StatusHint; cancellable?: boolean }) {
   const stop = useStopMessaging();
 
   if (status === 'starting' || status === 'logging_in') {
     return (
       <div className={styles.statusCenter}>
         <Spinner size="lg" />
-        <p className={styles.statusText}>
-          {STATUS_MESSAGES[status] || 'Verbindung wird hergestellt...'}
-        </p>
-        {error && <p className={styles.statusText}>{error}</p>}
+        {hint ? (
+          <>
+            <p className={styles.statusTitle}>{hint.title}</p>
+            <p className={styles.statusText}>{hint.detail}</p>
+          </>
+        ) : (
+          <p className={styles.statusText}>
+            {STATUS_MESSAGES[status] || 'Verbindung wird hergestellt...'}
+          </p>
+        )}
         {cancellable && (
           <Button
             variant="ghost"
@@ -204,7 +214,7 @@ function StatusView({ status, error, cancellable = false }: { status: string; er
   return (
     <div className={styles.statusCenterRow}>
       <EmptyState
-        icon={<UiIcon name="warningCircle" size={48} strokeWidth={1.5} />}
+        icon={<UiIcon name="warningCircle" size="4xl" strokeWidth={1.5} />}
         title="Messaging nicht verfügbar"
         message={error || 'Bitte einen Bot-Befehl ausführen um sich einzuloggen.'}
       />
@@ -222,13 +232,15 @@ function AiUpsellBanner() {
   if (isAiAvailable || dismissed || responder?.mode === 'out_of_office') return null;
 
   return (
-    <div className={styles.upsellBanner}>
-      <UiIcon name="bolt" className={styles.upsellIcon} />
-      <span className={styles.upsellText}>
-        KI-Auto-Antwort nicht aktiv — {aiKeyHint(user?.role === 'admin')}
-      </span>
-      <CloseButton size="sm" onClick={() => setDismissed(true)} aria-label="Ausblenden" />
-    </div>
+    <Notice
+      silent
+      tone="accent"
+      icon={<UiIcon name="bolt" />}
+      className={styles.upsellBanner}
+      actions={<CloseButton onClick={() => setDismissed(true)} aria-label="Ausblenden" />}
+    >
+      KI-Auto-Antwort nicht aktiv — {aiKeyHint(user?.role === 'admin')}
+    </Notice>
   );
 }
 
@@ -288,7 +300,7 @@ function InboxView({ botCommand }: { botCommand?: string | null }) {
     return (
       <div className={styles.loadError}>
         <EmptyState
-          icon={<UiIcon name="warningCircle" size={48} strokeWidth={1.5} />}
+          icon={<UiIcon name="warningCircle" size="4xl" strokeWidth={1.5} />}
           title="Fehler beim Laden"
           message={(error as Error).message}
         />
@@ -324,7 +336,7 @@ function InboxView({ botCommand }: { botCommand?: string | null }) {
       <div className={styles.listPanel}>
         {conversations.length === 0 ? (
           <EmptyState
-            icon={<UiIcon name="chat" size={40} strokeWidth={1.5} />}
+            icon={<UiIcon name="chat" size="4xl" strokeWidth={1.5} />}
             title="Keine Nachrichten"
             message="Noch keine Konversationen vorhanden."
           />
@@ -384,7 +396,7 @@ function InboxView({ botCommand }: { botCommand?: string | null }) {
         ) : (
           <div className={styles.chatEmpty}>
             <EmptyState
-              icon={<UiIcon name="chat" size={48} strokeWidth={1.5} />}
+              icon={<UiIcon name="chat" size="4xl" strokeWidth={1.5} />}
               title="Wähle eine Konversation aus"
             />
           </div>
@@ -437,7 +449,7 @@ function MessagesContent() {
       // No session and no running bot command: nothing will start messaging, so offer the login.
       if (!status.botCommand) return <LoginView failed error={status.error} loginLoop={status.loginLoop} />;
       // Never had a session — can't load conversations without cookies
-      return <StatusView status="starting" error={`Bot führt „${status.botCommand}" aus… Messaging startet danach automatisch.`} />;
+      return <StatusView status="starting" hint={{ title: `Bot führt „${status.botCommand}“ aus …`, detail: 'Nachrichten starten danach automatisch.' }} />;
     }
     return <InboxView botCommand={status.botCommand} />;
   }

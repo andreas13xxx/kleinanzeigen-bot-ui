@@ -6,12 +6,14 @@ import { getFirstImage } from '@/lib/images/resolve';
 import { toNFC } from '@/lib/images/normalize';
 import { computeContentHash } from '@/lib/ads/content-hash';
 import { loadCatAttrsData, translateAttrValues } from '@/lib/ads/normalize-attributes';
+import { completeAdCategory } from './category-completion';
 import { catalogIssues } from '@/lib/ads/catalog-check';
 import { hasUnresolvedShipping, loadShippingReviewIds } from '@/lib/ads/shipping-review';
 import { readKaDrafts } from '@/lib/ads/ka-drafts';
 // LEGACY: category alias rewrite (see legacy/category-aliases.ts)
 import { migrateLegacyCategoryAlias, userCategoryNames } from '@/lib/bot/legacy/category-aliases';
 import { loadStats } from '@/lib/stats/stats-fetcher';
+import { adDefaultRepublicationInterval } from '@/lib/yaml/config';
 import type { AdListItem } from '@/types/ad';
 
 const attrNormalizedWorkspaces = new Set<string>();
@@ -59,6 +61,8 @@ export function buildAdList(ws: string, options: { migrate: boolean }): { ads: L
   const attrNormalizeQueue: Array<{ filePath: string; ad: Record<string, unknown> }> = [];
   const legacyNotes: string[] = [];
   const userCategories = userCategoryNames(ws); // LEGACY: category aliases
+  // Ads without their own interval are republished with the config default by the bot: list that value too.
+  const defaultInterval = adDefaultRepublicationInterval(ws) ?? null;
 
   for (const filePath of files) {
     const ad = readAd(filePath);
@@ -71,6 +75,16 @@ export function buildAdList(ws: string, options: { migrate: boolean }): { ads: L
     if (options.migrate) {
       const oldAlias = migrateLegacyCategoryAlias(ad, isChanged, userCategories); // LEGACY: category aliases, see legacy/category-aliases.ts
       if (oldAlias) { try { writeAd(filePath, ad); legacyNotes.push(`[Kompatibilität] „${ad.title ?? path.basename(filePath)}“: veraltete Kategorie „${oldAlias}“ → ${ad.category as string}`); } catch { /* unwritable: bot reports the category */ } }
+    }
+
+    // A parent category that still needs its picker value (`161/405` + `typ_s`) gets it appended; an edited ad keeps its stored hash so it stays flagged.
+    const categoryBefore = ad.category as string;
+    if (options.migrate && catalog && completeAdCategory(ad, catalog)) {
+      if (ad.content_hash && !isChanged) ad.content_hash = computeContentHash(ad);
+      try {
+        writeAd(filePath, ad);
+        legacyNotes.push(`[Kompatibilität] „${ad.title ?? path.basename(filePath)}“: Kategorie ergänzt ${categoryBefore} → ${ad.category as string}`);
+      } catch { /* unwritable: the bot reports the category */ }
     }
 
     // One-time backfill: translate downloaded API values to display text for text-search comboboxes
@@ -87,6 +101,7 @@ export function buildAdList(ws: string, options: { migrate: boolean }): { ads: L
     const adDir = path.dirname(filePath);
     const images = (ad.images as string[]) ?? [];
     const relFile = toNFC(path.relative(ws, filePath));
+    const sync = syncStatusFields(ad);
 
     const item = {
       id: ad.id ?? null,
@@ -101,7 +116,7 @@ export function buildAdList(ws: string, options: { migrate: boolean }): { ads: L
       created_on: ad.created_on ?? null,
       updated_on: ad.updated_on ?? null,
       repost_count: ad.repost_count ?? 0,
-      republication_interval: ad.republication_interval ?? null,
+      republication_interval: ad.republication_interval ?? defaultInterval,
       shipping_type: ad.shipping_type ?? null,
       shipping_options: (ad.shipping_options as string[] | undefined) ?? null,
       auto_price_reduction: ad.auto_price_reduction ?? null,
@@ -117,7 +132,10 @@ export function buildAdList(ws: string, options: { migrate: boolean }): { ads: L
       file: relFile,
       // The ad lies as a draft on Kleinanzeigen until it is published (then it has an id).
       ...(ad.id == null && kaDrafts[relFile] ? { ka_draft: kaDrafts[relFile] } : {}),
-      ...(ownSyncRan ? {} : syncStatusFields(ad)),
+      // expires_on always: per-ad expiry fallback even after the own sync ran (an ad it does not list may still
+      // have a bot-written end date). online_state stays gated: a stale state must not mark a deleted ad online.
+      ...(sync.expires_on ? { expires_on: sync.expires_on } : {}),
+      ...(!ownSyncRan && sync.online_state ? { online_state: sync.online_state } : {}),
     };
     // The JSON nulls where AdListItem has optional fields are what the client has always received.
     ads.push({ item: item as unknown as AdListItem, abs: filePath, data: ad });
