@@ -124,6 +124,40 @@ describe('gateway requests and the bot protection', () => {
     await expect(listConversations(workspace)).rejects.toMatchObject({ message: `Gateway API Fehler: 500 Oops - ${'x'.repeat(300)}…` });
   });
 
+  it('adds no reason for JSON without detail/message/error', async () => {
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ code: 7 }), { status: 400, statusText: 'Bad Request' }));
+    await expect(listConversations(workspace)).rejects.toMatchObject({ message: 'Gateway API Fehler: 400 Bad Request', reason: undefined });
+  });
+
+  it('keeps the reason as its own field on the error', async () => {
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ message: 'Zu lang' }), { status: 400, statusText: 'Bad Request' }));
+    await expect(listConversations(workspace)).rejects.toMatchObject({ reason: 'Zu lang' });
+  });
+
+  it('drops an HTML body (block page), by content type or by its first character', async () => {
+    fetchSpy.mockResolvedValueOnce(new Response('<!DOCTYPE html><html>Access Denied</html>', { status: 503, statusText: 'Service Unavailable', headers: { 'Content-Type': 'text/html' } }));
+    await expect(listConversations(workspace)).rejects.toMatchObject({ message: 'Gateway API Fehler: 503 Service Unavailable', reason: undefined });
+    fetchSpy.mockResolvedValueOnce(new Response('<html>blocked</html>', { status: 503, statusText: 'Service Unavailable' }));
+    await expect(listConversations(workspace)).rejects.toMatchObject({ message: 'Gateway API Fehler: 503 Service Unavailable' });
+  });
+
+  it('reads at most about 4 KB of a huge body', async () => {
+    const pull = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull(c) { pull(); c.enqueue(new TextEncoder().encode('y'.repeat(1024))); } });
+    fetchSpy.mockResolvedValueOnce(new Response(body, { status: 500, statusText: 'Oops' }));
+    await expect(listConversations(workspace)).rejects.toMatchObject({ message: `Gateway API Fehler: 500 Oops - ${'y'.repeat(300)}…` });
+    expect(pull.mock.calls.length).toBeLessThan(10);
+  });
+
+  it('does not hang on a stalled body: the error comes without a reason', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const body = new ReadableStream<Uint8Array>({ start() { /* never delivers */ } });
+    fetchSpy.mockResolvedValueOnce(new Response(body, { status: 500, statusText: 'Oops' }));
+    const settled = expect(listConversations(workspace)).rejects.toMatchObject({ message: 'Gateway API Fehler: 500 Oops' });
+    await vi.advanceTimersByTimeAsync(2500);
+    await settled;
+  });
+
   it('renews the token on a 401 and repeats the request with it, keeping the session', async () => {
     const renewed = validCookies(7200);  // must outlive the rejected token
     state.browserJar = jarOf(renewed);

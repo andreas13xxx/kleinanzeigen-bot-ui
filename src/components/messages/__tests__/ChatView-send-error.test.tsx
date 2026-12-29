@@ -69,14 +69,14 @@ afterEach(async () => {
 
 describe('ChatView when sending fails', () => {
   it('shows the reason in an error toast and restores the draft', async () => {
-    h.post.mockRejectedValue(new ApiError(502, 'Gateway API Fehler: 400 Bad Request - Nachricht zu lang'));
+    h.post.mockRejectedValue(new ApiError(502, 'Gateway API Fehler: 400 Bad Request - Nachricht zu lang', { detail: 'Gateway API Fehler: 400 Bad Request - Nachricht zu lang', reason: 'Nachricht zu lang' }));
     const ta = await sendHello();
-    expect(h.toast).toHaveBeenCalledWith('error', 'Gateway API Fehler: 400 Bad Request - Nachricht zu lang');
+    expect(h.toast).toHaveBeenCalledWith('error', 'Nachricht zu lang');
     expect(ta.value).toBe('Hallo');
   });
 
-  it('falls back to a short text when the error has no message', async () => {
-    h.post.mockRejectedValue(new Error(''));
+  it('falls back to a short text when the server names no reason', async () => {
+    h.post.mockRejectedValue(new ApiError(502, 'Gateway API Fehler: 500 Internal Server Error', { detail: 'Gateway API Fehler: 500 Internal Server Error' }));
     await sendHello();
     expect(h.toast).toHaveBeenCalledWith('error', 'Nachricht konnte nicht gesendet werden');
   });

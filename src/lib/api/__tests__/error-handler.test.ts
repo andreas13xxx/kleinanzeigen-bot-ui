@@ -24,6 +24,11 @@ describe('handleApiError', () => {
     expect(api).toEqual({ detail: 'weg' });
   });
 
+  it('passes the reason of an ApiError on as its own field', async () => {
+    const body = await handleApiError(new ApiError(502, 'Gateway API Fehler: 400 Bad Request - zu lang', 'zu lang')).json();
+    expect(body).toEqual({ detail: 'Gateway API Fehler: 400 Bad Request - zu lang', reason: 'zu lang' });
+  });
+
   it('answers an unexpected error with a generic 500 and logs the real cause server-side only', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = handleApiError(new Error("ENOENT: no such file '/srv/bot/users/anna@example.test/config.yaml'"));

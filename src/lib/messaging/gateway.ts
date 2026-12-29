@@ -929,18 +929,47 @@ async function checkGatewayResponse(workspace: string, response: Response, viaBr
   }
   if (!response.ok) {
     const reason = await readErrorReason(response);
-    throw new ApiError(502, `Gateway API Fehler: ${response.status} ${response.statusText}${reason ? ` - ${reason}` : ''}`);
+    throw new ApiError(502, `Gateway API Fehler: ${response.status} ${response.statusText}${reason ? ` - ${reason}` : ''}`, reason || undefined);
   }
   return response;
 }
 
 const MAX_REASON_LENGTH = 300;
+const MAX_REASON_BODY_BYTES = 4096;
+const REASON_READ_TIMEOUT_MS = 2000;
 
-/** The reason Kleinanzeigen names in an error body (JSON detail/message/error, else short text); never throws. */
+/** At most MAX_REASON_BODY_BYTES of the body, within REASON_READ_TIMEOUT_MS: a stalled or huge body never holds the request. */
+async function readBodyHead(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const read = (async () => {
+    while (size < MAX_REASON_BODY_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, REASON_READ_TIMEOUT_MS); });
+  try {
+    await Promise.race([read, timeout]);
+  } finally {
+    clearTimeout(timer);
+    void reader.cancel().catch(() => {});
+    read.catch(() => {});
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, MAX_REASON_BODY_BYTES));
+}
+
+/** The reason Kleinanzeigen names in an error body (JSON detail/message/error, else short text; HTML is dropped); never throws. */
 async function readErrorReason(response: Response): Promise<string> {
   try {
-    const text = (await response.text()).trim();
-    if (!text) return '';
+    if (/html/i.test(response.headers.get('content-type') ?? '')) return '';
+    const text = (await readBodyHead(response)).trim();
+    if (!text || text.startsWith('<')) return '';
     let reason = text;
     try {
       const json: unknown = JSON.parse(text);
@@ -949,7 +978,7 @@ async function readErrorReason(response: Response): Promise<string> {
         const field = [o.detail, o.message, o.error].find((v) => typeof v === 'string' && v.trim());
         reason = typeof field === 'string' ? field.trim() : '';
       }
-    } catch { /* plain text body */ }
+    } catch { /* plain text body (or a body cut at the limit) */ }
     reason = reason.replace(/\s+/g, ' ');
     return reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason;
   } catch {

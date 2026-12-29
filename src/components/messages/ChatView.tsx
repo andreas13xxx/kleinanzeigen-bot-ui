@@ -179,6 +179,12 @@ function BackButton({ onBack }: { onBack: () => void }) {
   );
 }
 
+/** The cause the server names (the route's `reason`), without the technical prefix. */
+function sendErrorReason(err: unknown): string | undefined {
+  const reason = (err as { body?: { reason?: unknown } } | null)?.body?.reason;
+  return typeof reason === 'string' && reason.trim() ? reason : undefined;
+}
+
 export function ChatView({ conversationId, onBack }: ChatViewProps) {
   const queryClient = useQueryClient();
   const { data: conv, isLoading, error, refetch, isRefetching } = useConversation(conversationId);
@@ -215,7 +221,7 @@ export function ChatView({ conversationId, onBack }: ChatViewProps) {
       {
         onError: (err) => {
           setDraft(message);
-          toast('error', (err as Error).message || 'Nachricht konnte nicht gesendet werden');
+          toast('error', sendErrorReason(err) ?? 'Nachricht konnte nicht gesendet werden');
         },
       },
     );

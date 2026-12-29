@@ -168,6 +168,8 @@ export class ApiError extends Error {
   constructor(
     public readonly statusCode: number,
     message: string,
+    /** Short, user-readable cause apart from the technical `message` (sent to the client as `reason`). */
+    public readonly reason?: string,
   ) {
     super(message);
     this.name = 'ApiError';
