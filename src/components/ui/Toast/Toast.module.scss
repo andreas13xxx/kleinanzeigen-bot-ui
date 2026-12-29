@@ -27,16 +27,11 @@
   pointer-events: auto;
   opacity: 0;
   transform: translateY(var(--space-2)) scale(0.97);
-  animation: none;
 }
 
 /* A sticky toast (update hint) steps aside while the mobile header menu is open. */
 .hidden {
   display: none;
-}
-
-.toastVisible {
-  animation: toastIn var(--duration-medium) var(--ease-out) forwards;
 }
 
 .toastExiting {
@@ -68,7 +63,6 @@
   height: var(--border-width-thick);
   width: 100%;
   transform-origin: left;
-  animation: progressDrain var(--toast-duration) linear forwards;
 }
 
 .progressSuccess { background: var(--green); }
@@ -78,24 +72,6 @@
 .toast:hover .progress {
   animation-play-state: paused;
 }
-
-/* Local on purpose: a CSS module renames keyframes, so one kept in the global sheet is not found and the toast stays at opacity 0. */
-@keyframes toastIn {
-  from {
-    opacity: 0;
-    transform: translateY(var(--space-2)) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes progressDrain {
-  from { transform: scaleX(1); }
-  to   { transform: scaleX(0); }
-}
-
 
 @media (max-width: 640px) {
   .container {

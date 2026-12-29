@@ -410,6 +410,31 @@ html[data-vt="page"]::view-transition-old(app-tabbar) {
   }
 }
 
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes progressDrain {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+/* Global classes, not module rules: a CSS module renames the keyframes it names, so a toast animated from its module stayed at opacity 0. */
+.animToastIn {
+  animation: toastIn var(--duration-medium) var(--ease-out) forwards;
+}
+
+.animToastProgress {
+  animation: progressDrain var(--toast-duration) linear forwards;
+}
+
 /* --- Reduced Motion --- */
 
 @media (prefers-reduced-motion: reduce) {

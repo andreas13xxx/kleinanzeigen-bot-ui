@@ -2,15 +2,21 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
-// CSS modules rename keyframes: an `animation: name` finds only a @keyframes of the SAME file. The toast starts at opacity 0 and
-// relies on toastIn to show, so a keyframe kept in the global sheet left every toast invisible (v3.4.0).
-const scss = readFileSync(resolve(process.cwd(), 'src/components/ui/Toast/Toast.module.scss'), 'utf8');
+// A CSS module renames the keyframes an `animation` names, so one that names a keyframe of src/styles/animations.css finds nothing.
+// The toast starts at opacity 0 and relies on toastIn to show: that left every toast invisible (v3.4.0). Its animations are global classes.
+const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8');
+const scss = read('src/components/ui/Toast/Toast.module.scss');
+const provider = read('src/components/ui/Toast/ToastProvider.tsx');
+const animations = read('src/styles/animations.css');
 
-describe('Toast.module.scss', () => {
-  it('defines every keyframe its animations use', () => {
-    const defined = new Set([...scss.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]));
-    const used = [...scss.matchAll(/animation:\s*([a-zA-Z][\w-]*)/g)].map((m) => m[1]).filter((n) => n !== 'none');
-    expect(used).toContain('toastIn');
-    for (const name of used) expect(defined, `@keyframes ${name}`).toContain(name);
+describe('toast animations', () => {
+  it('are not named from the CSS module', () => {
+    expect([...scss.matchAll(/animation:\s*([^;]+);/g)].map((m) => m[1].trim()).filter((v) => v !== 'none')).toEqual([]);
+  });
+
+  it.each([['animToastIn', 'toastIn'], ['animToastProgress', 'progressDrain']])('%s is global, animates %s and is set by ToastProvider', (cls, keyframes) => {
+    expect(animations).toMatch(new RegExp(`\\.${cls}\\s*\\{[^}]*animation:\\s*${keyframes}\\b`));
+    expect(animations).toContain(`@keyframes ${keyframes}`);
+    expect(provider).toContain(cls);
   });
 });
